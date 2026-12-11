@@ -149,10 +149,15 @@ export function AuthProvider({ children }) {
       }
     };
 
+    const redirectTimeout = setTimeout(() => {
+      redirectSettled = true;
+      finishInitialLoading();
+    }, 2500);
+
     getRedirectResult(auth)
       .then(async (result) => {
         if (result?.user) {
-          await ensureUserDocument(result.user).catch(() => {});
+          ensureUserDocument(result.user).catch(() => {});
         }
       })
       .catch((err) => {
@@ -161,6 +166,7 @@ export function AuthProvider({ children }) {
         }
       })
       .finally(() => {
+        clearTimeout(redirectTimeout);
         redirectSettled = true;
         finishInitialLoading();
       });
@@ -168,18 +174,21 @@ export function AuthProvider({ children }) {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       authSettled = true;
       if (firebaseUser) {
+        const isGoogleProvider = firebaseUser.providerData?.some(
+          (p) => p?.providerId === 'google.com'
+        );
         setUser({
           uid: firebaseUser.uid,
           email: firebaseUser.email,
           name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'User',
-          emailVerified: firebaseUser.emailVerified,
+          emailVerified: Boolean(firebaseUser.emailVerified || isGoogleProvider),
           photoURL: firebaseUser.photoURL,
           raw: firebaseUser,
         });
         // Reuse cached profile immediately and unblock ProtectedRoute without waiting for Firestore
         const cachedProfile = getCachedUserProfile(firebaseUser.uid);
         if (cachedProfile) setUserProfile(cachedProfile);
-        finishInitialLoading();
+        setLoading(false);
 
         ensureUserDocument(firebaseUser)
           .then((profile) => {
@@ -292,7 +301,20 @@ export function AuthProvider({ children }) {
     setAuthRedirectError(null);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
-      await ensureUserDocument(cred.user);
+      const isGoogleProvider = cred.user.providerData?.some(
+        (p) => p?.providerId === 'google.com'
+      );
+      setUser({
+        uid: cred.user.uid,
+        email: cred.user.email,
+        name: cred.user.displayName || cred.user.email?.split('@')[0] || 'User',
+        emailVerified: Boolean(cred.user.emailVerified || isGoogleProvider),
+        photoURL: cred.user.photoURL,
+        raw: cred.user,
+      });
+      setLoading(false);
+      // Sync Firestore profile in background so slow/blocked Firestore never stalls login redirect
+      ensureUserDocument(cred.user).catch(() => {});
       return cred.user;
     } catch (err) {
       const code = err?.code || '';
