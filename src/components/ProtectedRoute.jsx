@@ -19,10 +19,16 @@ export function ProtectedRoute({ children }) {
   }
 
   if (!user) {
+    console.info('[AuthDiag] ProtectedRoute: no user, redirecting to /login', {
+      from: location.pathname,
+    });
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
 
   if (!user.emailVerified) {
+    console.info('[AuthDiag] ProtectedRoute: unverified user, redirecting to /verify-email', {
+      uid: user.uid,
+    });
     return <Navigate to="/verify-email" state={{ from: location.pathname }} replace />;
   }
 
@@ -43,7 +49,9 @@ export function GuestOnlyRoute({ children }) {
   }
 
   if (user) {
-    return <Navigate to={user.emailVerified ? '/dashboard' : '/verify-email'} replace />;
+    const dest = user.emailVerified ? '/dashboard' : '/verify-email';
+    console.info('[AuthDiag] GuestOnlyRoute: authenticated user redirecting to', dest);
+    return <Navigate to={dest} replace />;
   }
 
   return children;

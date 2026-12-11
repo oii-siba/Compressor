@@ -58,37 +58,40 @@ const DEFAULT_MEMBERSHIP = {
 
 function mapFirebaseError(err) {
   const code = err?.code || '';
+  const suffix = code ? ` (${code})` : '';
   switch (code) {
     case 'auth/email-already-in-use':
-      return 'An account with this email already exists.';
+      return `An account with this email already exists.${suffix}`;
     case 'auth/invalid-email':
-      return 'Please enter a valid email address.';
+      return `Please enter a valid email address.${suffix}`;
     case 'auth/weak-password':
-      return 'Password must be at least 6 characters.';
+      return `Password must be at least 6 characters.${suffix}`;
     case 'auth/user-not-found':
-      return 'No account found with this email address.';
+      return `No account found with this email address.${suffix}`;
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
-      return 'Invalid email or password.';
+      return `Invalid email or password.${suffix}`;
     case 'auth/network-request-failed':
-      return 'Network error. Please check your internet connection and try again.';
+      return `Network error. Please check your internet connection and try again.${suffix}`;
     case 'auth/too-many-requests':
-      return 'Too many requests. Please wait a few minutes before trying again.';
+      return `Too many requests. Please wait a few minutes before trying again.${suffix}`;
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
-      return 'Google sign-in popup was closed before completion.';
+      return `Google sign-in popup was closed before completion.${suffix}`;
     case 'auth/popup-blocked':
-      return 'Popup was blocked by your browser. Redirecting to Google Sign-In...';
+      return `Popup was blocked by your browser. Redirecting to Google Sign-In...${suffix}`;
     case 'auth/unauthorized-domain':
-      return 'This domain is not authorized in Firebase Console. Add it under Authentication → Settings → Authorized domains.';
+      return `This domain is not authorized in Firebase Console. Add it under Authentication → Settings → Authorized domains.${suffix}`;
+    case 'auth/account-exists-with-different-credential':
+      return `An account already exists with this email using a different sign-in method.${suffix}`;
     case 'auth/requires-recent-login':
-      return 'For security, please sign out and sign in again before changing your password.';
+      return `For security, please sign out and sign in again before changing your password.${suffix}`;
     case 'auth/expired-action-code':
-      return 'This verification link has expired. Please request a new verification email.';
+      return `This verification link has expired. Please request a new verification email.${suffix}`;
     case 'auth/invalid-action-code':
-      return 'This verification link is invalid or has already been used.';
+      return `This verification link is invalid or has already been used.${suffix}`;
     default:
-      return err?.message || 'Authentication error occurred.';
+      return `${err?.message || 'Authentication error occurred.'}${code && !String(err?.message || '').includes(code) ? suffix : ''}`;
   }
 }
 
@@ -157,10 +160,15 @@ export function AuthProvider({ children }) {
     getRedirectResult(auth)
       .then(async (result) => {
         if (result?.user) {
+          console.info('[AuthDiag] getRedirectResult returned user:', {
+            uid: result.user.uid,
+            emailVerified: result.user.emailVerified,
+          });
           ensureUserDocument(result.user).catch(() => {});
         }
       })
       .catch((err) => {
+        console.error('[AuthDiag] getRedirectResult error:', err?.code || err?.message);
         if (err?.code && err.code !== 'auth/no-current-user') {
           setAuthRedirectError(mapFirebaseError(err));
         }
@@ -177,6 +185,11 @@ export function AuthProvider({ children }) {
         const isGoogleProvider = firebaseUser.providerData?.some(
           (p) => p?.providerId === 'google.com'
         );
+        console.info('[AuthDiag] onAuthStateChanged signed in:', {
+          uid: firebaseUser.uid,
+          emailVerified: firebaseUser.emailVerified,
+          isGoogleProvider: Boolean(isGoogleProvider),
+        });
         setUser({
           uid: firebaseUser.uid,
           email: firebaseUser.email,
@@ -201,6 +214,7 @@ export function AuthProvider({ children }) {
         setMembershipLoading(true);
         refreshMembership(firebaseUser);
       } else {
+        console.info('[AuthDiag] onAuthStateChanged: signed out');
         setUser(null);
         setUserProfile(null);
         setMembership(DEFAULT_MEMBERSHIP);
@@ -299,11 +313,17 @@ export function AuthProvider({ children }) {
     if (googleInFlightRef.current) return null;
     googleInFlightRef.current = true;
     setAuthRedirectError(null);
+    console.info('[AuthDiag] Starting Google signInWithPopup');
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const isGoogleProvider = cred.user.providerData?.some(
         (p) => p?.providerId === 'google.com'
       );
+      console.info('[AuthDiag] Google popup completed:', {
+        uid: cred.user?.uid,
+        emailVerified: cred.user?.emailVerified,
+        isGoogleProvider: Boolean(isGoogleProvider),
+      });
       setUser({
         uid: cred.user.uid,
         email: cred.user.email,
@@ -318,11 +338,13 @@ export function AuthProvider({ children }) {
       return cred.user;
     } catch (err) {
       const code = err?.code || '';
+      console.error('[AuthDiag] Google sign-in error:', code || err?.message);
       if (
         code === 'auth/popup-blocked' ||
         code === 'auth/operation-not-supported-in-this-environment' ||
         code === 'auth/web-storage-unsupported'
       ) {
+        console.info('[AuthDiag] Falling back to signInWithRedirect');
         await signInWithRedirect(auth, googleProvider);
         return { redirected: true };
       }
