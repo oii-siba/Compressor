@@ -1,0 +1,27 @@
+node_modules
+dist
+dist-ssr
+*.local
+*.log
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*firebase-adminsdk*.json
+serviceAccountKey*.json
+*.pem
+*.key
+
+# Runtime uploads, processed outputs, & local DB
+server/uploads/*
+!server/uploads/.gitkeep
+server/processed/*
+!server/processed/.gitkeep
+server/data/db.json
+server/data/store.json
+
+# OS / editor / OCR temp files
+*.traineddata
+.DS_Store
+Thumbs.db
