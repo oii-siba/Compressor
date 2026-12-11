@@ -12,6 +12,7 @@ import {
   applyActionCode,
   updateProfile as firebaseUpdateProfile,
   updatePassword,
+  GoogleAuthProvider,
   setPersistence,
   browserLocalPersistence,
   browserSessionPersistence,
@@ -316,6 +317,7 @@ export function AuthProvider({ children }) {
     console.info('[AuthDiag] Starting Google signInWithPopup');
     try {
       const cred = await signInWithPopup(auth, googleProvider);
+      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
       const isGoogleProvider = cred.user.providerData?.some(
         (p) => p?.providerId === 'google.com'
       );
@@ -323,6 +325,8 @@ export function AuthProvider({ children }) {
         uid: cred.user?.uid,
         emailVerified: cred.user?.emailVerified,
         isGoogleProvider: Boolean(isGoogleProvider),
+        providerId: cred?.providerId || null,
+        hasOAuthCredential: Boolean(oauthCred),
       });
       setUser({
         uid: cred.user.uid,

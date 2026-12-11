@@ -72,6 +72,16 @@ export default function DashboardPage() {
   }, [loadOperations]);
 
   useEffect(() => {
+    console.info('[AuthDiag] DashboardPage auth state:', {
+      hasUser: Boolean(user),
+      uid: user?.uid || null,
+      emailVerified: Boolean(user?.emailVerified),
+      plan: membership?.plan || 'FREE',
+      membershipLoaded,
+    });
+  }, [user?.uid, user?.emailVerified, membership?.plan, membershipLoaded]);
+
+  useEffect(() => {
     if (user?.uid) {
       refreshMembership().catch(() => {});
     }
