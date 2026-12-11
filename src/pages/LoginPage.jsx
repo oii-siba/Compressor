@@ -5,7 +5,7 @@ import PageShell from '../components/PageShell';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginPage() {
-  const { login, loginWithGoogle, isFirebaseConfigured } = useAuth();
+  const { login, loginWithGoogle, isFirebaseConfigured, authRedirectError } = useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
@@ -40,11 +40,14 @@ export default function LoginPage() {
   };
 
   const handleGoogle = async () => {
+    if (loading) return;
     setError('');
     setLoading(true);
     try {
-      await loginWithGoogle();
-      navigate('/dashboard');
+      const res = await loginWithGoogle();
+      if (res && !res.redirected) {
+        navigate('/dashboard');
+      }
     } catch (err) {
       setError(err.message || 'Google Sign In failed.');
     } finally {
@@ -73,9 +76,9 @@ export default function LoginPage() {
               </div>
             )}
 
-            {error && (
+            {(error || authRedirectError) && (
               <div className="mb-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3.5 py-2.5 text-xs font-medium text-red-600 dark:text-red-300">
-                {error}
+                {error || authRedirectError}
               </div>
             )}
 

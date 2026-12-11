@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
+import DodoPayments from 'dodopayments';
 import { requireAuth, requireVerifiedEmail } from '../middleware/auth.js';
 import {
   activateLifetimePro,
@@ -10,11 +11,28 @@ import {
 const router = express.Router();
 
 const LIFETIME_PRICE_USD = 6.99;
+const DEFAULT_PRODUCT_ID = 'pdt_0NtrvXQMWgS8xfiki0NQS';
+const PRODUCTION_APP_URL = 'https://compressor-app-theta.vercel.app';
 
-function verifyWebhookSignature(rawBody, signatureHeader, secret) {
+function getLifetimeProductId() {
+  return (process.env.DODO_PRODUCT_ID_LIFETIME || DEFAULT_PRODUCT_ID).trim();
+}
+
+function getDodoClient() {
+  const apiKey = (process.env.DODO_PAYMENTS_API_KEY || '').trim();
+  const webhookKey = (process.env.DODO_PAYMENTS_WEBHOOK_SECRET || '').trim();
+  const isLive = process.env.DODO_PAYMENTS_ENV === 'live';
+  if (!apiKey) return null;
+  return new DodoPayments({
+    bearerToken: apiKey,
+    environment: isLive ? 'live_mode' : 'test_mode',
+    webhookKey: webhookKey || undefined,
+  });
+}
+
+function verifyFallbackHmac(rawBody, signatureHeader, secret) {
   if (!secret || !signatureHeader || !rawBody) return false;
 
-  // Support standard HMAC-SHA256 hex or "v1,<base64>" header formats
   const expectedHex = crypto
     .createHmac('sha256', secret)
     .update(rawBody)
@@ -44,6 +62,44 @@ function verifyWebhookSignature(rawBody, signatureHeader, secret) {
   return false;
 }
 
+function verifyAndParseWebhook(req, secret) {
+  const rawBody = req.rawBody || JSON.stringify(req.body || {});
+  const webhookId = req.headers['webhook-id'];
+  const webhookTimestamp = req.headers['webhook-timestamp'];
+  const webhookSignature = req.headers['webhook-signature'];
+
+  // 1. Official Standard Webhooks verification via DodoPayments SDK
+  if (webhookId && webhookTimestamp && webhookSignature) {
+    try {
+      const client = new DodoPayments({
+        bearerToken: process.env.DODO_PAYMENTS_API_KEY || 'webhook_verify_only',
+        environment: process.env.DODO_PAYMENTS_ENV === 'live' ? 'live_mode' : 'test_mode',
+        webhookKey: secret,
+      });
+      return client.webhooks.unwrap(rawBody, {
+        headers: {
+          'webhook-id': String(webhookId),
+          'webhook-timestamp': String(webhookTimestamp),
+          'webhook-signature': String(webhookSignature),
+        },
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  // 2. Fallback HMAC-SHA256 verification over rawBody
+  const sigHeader =
+    webhookSignature ||
+    req.headers['x-webhook-signature'] ||
+    req.headers['dodo-signature'] ||
+    '';
+  if (!verifyFallbackHmac(rawBody, String(sigHeader), secret)) {
+    return null;
+  }
+  return req.body || JSON.parse(rawBody);
+}
+
 router.post('/create-checkout', requireAuth, requireVerifiedEmail, async (req, res) => {
   try {
     const user = await ensureEntitlementUser({
@@ -58,95 +114,86 @@ router.post('/create-checkout', requireAuth, requireVerifiedEmail, async (req, r
       });
     }
 
-    const apiKey = process.env.DODO_PAYMENTS_API_KEY;
-    const productId = process.env.DODO_PRODUCT_ID_LIFETIME;
-    const webhookSecret = process.env.DODO_PAYMENTS_WEBHOOK_SECRET;
+    const apiKey = (process.env.DODO_PAYMENTS_API_KEY || '').trim();
+    const webhookSecret = (process.env.DODO_PAYMENTS_WEBHOOK_SECRET || '').trim();
+    const productId = getLifetimeProductId();
 
-    if (!apiKey || !productId || !webhookSecret) {
+    if (!apiKey || !webhookSecret) {
       return res.status(503).json({
         error:
-          'Payment provider credentials are not configured yet. Set DODO_PAYMENTS_API_KEY, DODO_PAYMENTS_WEBHOOK_SECRET, and DODO_PRODUCT_ID_LIFETIME on the server.',
+          'Payment provider credentials are not configured yet. Set DODO_PAYMENTS_API_KEY and DODO_PAYMENTS_WEBHOOK_SECRET on the server.',
         missingCredentials: [
           !apiKey && 'DODO_PAYMENTS_API_KEY',
           !webhookSecret && 'DODO_PAYMENTS_WEBHOOK_SECRET',
-          !productId && 'DODO_PRODUCT_ID_LIFETIME',
         ].filter(Boolean),
       });
     }
 
-    const isLive = process.env.DODO_PAYMENTS_ENV === 'live';
-    const apiBase = isLive ? 'https://live.dodopayments.com' : 'https://test.dodopayments.com';
-    const origin = req.headers.origin || 'http://localhost:5175';
+    const client = getDodoClient();
+    const returnBase = (
+      req.headers.origin ||
+      process.env.APP_URL ||
+      PRODUCTION_APP_URL
+    )
+      .trim()
+      .replace(/\/$/, '');
 
-    const response = await fetch(`${apiBase}/checkouts`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
+    const session = await client.checkoutSessions.create({
+      product_cart: [{ product_id: productId, quantity: 1 }],
+      customer: {
+        email: user.email,
+        name: user.name,
       },
-      body: JSON.stringify({
-        product_cart: [{ product_id: productId, quantity: 1 }],
-        customer: {
-          email: user.email,
-          name: user.name,
-        },
-        billing_currency: 'USD',
-        return_url: `${origin}/membership?payment=success`,
-        metadata: {
-          user_id: user.uid || user.id,
-          email: user.email,
-          plan: 'PRO',
-          subscription_type: 'lifetime',
-          expected_amount: String(LIFETIME_PRICE_USD),
-        },
-      }),
+      billing_currency: 'USD',
+      return_url: `${returnBase}/membership?payment=success`,
+      metadata: {
+        user_id: user.uid || user.id,
+        email: user.email,
+        product_id: productId,
+        plan: 'PRO',
+        subscription_type: 'lifetime',
+        expected_amount: String(LIFETIME_PRICE_USD),
+      },
     });
 
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.checkout_url) {
+    if (!session?.checkout_url) {
       return res.status(502).json({
-        error: data.message || 'Unable to initialize checkout session with payment provider.',
+        error: 'Unable to initialize checkout session with Dodo Payments.',
       });
     }
 
     res.json({
-      checkoutUrl: data.checkout_url,
-      sessionId: data.session_id || data.id,
+      checkoutUrl: session.checkout_url,
+      sessionId: session.session_id || session.id,
+      productId,
       amount: LIFETIME_PRICE_USD,
       currency: 'USD',
     });
   } catch (err) {
-    res.status(500).json({ error: err.message || 'Checkout initialization failed.' });
+    const status = err?.status && err.status >= 400 && err.status < 600 ? err.status : 500;
+    res.status(status).json({ error: err.message || 'Checkout initialization failed.' });
   }
 });
 
 router.post('/webhook', async (req, res) => {
   try {
-    const secret = process.env.DODO_PAYMENTS_WEBHOOK_SECRET;
+    const secret = (process.env.DODO_PAYMENTS_WEBHOOK_SECRET || '').trim();
     if (!secret) {
       return res.status(503).json({ error: 'Webhook secret is not configured.' });
     }
 
-    const sigHeader =
-      req.headers['webhook-signature'] ||
-      req.headers['x-webhook-signature'] ||
-      req.headers['dodo-signature'] ||
-      '';
-
-    const rawBody = req.rawBody || JSON.stringify(req.body || {});
-    if (!verifyWebhookSignature(rawBody, String(sigHeader), secret)) {
+    const event = verifyAndParseWebhook(req, secret);
+    if (!event) {
       return res.status(401).json({ error: 'Invalid webhook signature.' });
     }
 
-    const event = req.body || {};
     const eventType = event.type || event.event_type;
-
     if (eventType !== 'payment.succeeded' && eventType !== 'checkout.completed') {
       return res.json({ received: true, ignored: true, eventType });
     }
 
     const payload = event.data || event;
-    const status = (payload.status || 'succeeded').toLowerCase();
+    const status = String(payload.status || 'succeeded').toLowerCase();
     if (status !== 'succeeded' && status !== 'paid' && status !== 'completed') {
       return res.json({ received: true, ignored: true, status });
     }
@@ -155,12 +202,18 @@ router.post('/webhook', async (req, res) => {
     const userId = metadata.user_id;
     const email = metadata.email || payload.customer?.email;
     const transactionId = payload.payment_id || payload.transaction_id || payload.id;
+    const expectedProductId = getLifetimeProductId();
+    const payloadProductId =
+      payload.product_cart?.[0]?.product_id || metadata.product_id || expectedProductId;
 
     if (!userId && !email) {
       return res.status(400).json({ error: 'Missing user identifier in webhook metadata.' });
     }
     if (!transactionId) {
-      return res.status(400).json({ error: 'Missing transaction_id in webhook payload.' });
+      return res.status(400).json({ error: 'Missing payment/transaction ID in webhook payload.' });
+    }
+    if (payloadProductId && payloadProductId !== expectedProductId) {
+      return res.status(400).json({ error: 'Unexpected product ID in webhook payload.' });
     }
 
     const rawAmount = Number(payload.total_amount ?? payload.amount ?? 699);
@@ -175,6 +228,7 @@ router.post('/webhook', async (req, res) => {
       userId,
       email,
       transactionId,
+      productId: payloadProductId,
       amount: LIFETIME_PRICE_USD,
       currency: 'USD',
       paymentStatus: 'succeeded',
@@ -186,6 +240,7 @@ router.post('/webhook', async (req, res) => {
       activated: true,
       alreadyProcessed: activation.alreadyProcessed,
       transactionId,
+      productId: payloadProductId,
     });
   } catch (err) {
     res.status(500).json({ error: err.message || 'Webhook processing failed.' });

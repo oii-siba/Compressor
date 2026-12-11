@@ -1,9 +1,11 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged,
   sendEmailVerification,
@@ -73,7 +75,12 @@ function mapFirebaseError(err) {
     case 'auth/too-many-requests':
       return 'Too many requests. Please wait a few minutes before trying again.';
     case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
       return 'Google sign-in popup was closed before completion.';
+    case 'auth/popup-blocked':
+      return 'Popup was blocked by your browser. Redirecting to Google Sign-In...';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized in Firebase Console. Add it under Authentication → Settings → Authorized domains.';
     case 'auth/requires-recent-login':
       return 'For security, please sign out and sign in again before changing your password.';
     case 'auth/expired-action-code':
@@ -92,7 +99,9 @@ export function AuthProvider({ children }) {
   const [membershipLoading, setMembershipLoading] = useState(false);
   const [membershipLoaded, setMembershipLoaded] = useState(false);
   const [membershipError, setMembershipError] = useState(null);
+  const [authRedirectError, setAuthRedirectError] = useState(null);
   const [loading, setLoading] = useState(true);
+  const googleInFlightRef = useRef(false);
 
   const refreshMembership = async (firebaseUser = auth?.currentUser) => {
     if (!firebaseUser) {
@@ -131,6 +140,18 @@ export function AuthProvider({ children }) {
       setLoading(false);
       return;
     }
+
+    getRedirectResult(auth)
+      .then(async (result) => {
+        if (result?.user) {
+          await ensureUserDocument(result.user).catch(() => {});
+        }
+      })
+      .catch((err) => {
+        if (err?.code && err.code !== 'auth/no-current-user') {
+          setAuthRedirectError(mapFirebaseError(err));
+        }
+      });
 
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (firebaseUser) {
@@ -253,12 +274,26 @@ export function AuthProvider({ children }) {
 
   const loginWithGoogle = async () => {
     requireConfigured();
+    if (googleInFlightRef.current) return null;
+    googleInFlightRef.current = true;
+    setAuthRedirectError(null);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       await ensureUserDocument(cred.user);
       return cred.user;
     } catch (err) {
+      const code = err?.code || '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        code === 'auth/web-storage-unsupported'
+      ) {
+        await signInWithRedirect(auth, googleProvider);
+        return { redirected: true };
+      }
       throw new Error(mapFirebaseError(err));
+    } finally {
+      googleInFlightRef.current = false;
     }
   };
 
@@ -471,6 +506,7 @@ export function AuthProvider({ children }) {
         checkQuota,
         recordUsage,
         loading,
+        authRedirectError,
         isFirebaseConfigured,
         login,
         register,

@@ -43,6 +43,7 @@ const paymentSchema = new mongoose.Schema(
   {
     user_id: { type: String, required: true, index: true },
     transaction_id: { type: String, required: true, unique: true },
+    product_id: { type: String, default: 'pdt_0NtrvXQMWgS8xfiki0NQS' },
     amount: { type: Number, required: true },
     currency: { type: String, default: 'USD' },
     payment_status: { type: String, required: true },
@@ -298,6 +299,7 @@ export async function activateLifetimePro({
   userId,
   email,
   transactionId,
+  productId = 'pdt_0NtrvXQMWgS8xfiki0NQS',
   amount = 6.99,
   currency = 'USD',
   paymentStatus = 'succeeded',
@@ -315,6 +317,7 @@ export async function activateLifetimePro({
   const paymentRecord = {
     user_id: targetUserId,
     transaction_id: transactionId,
+    product_id: productId,
     amount: Number(amount),
     currency: String(currency || 'USD').toUpperCase(),
     payment_status: paymentStatus,

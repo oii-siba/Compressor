@@ -55,11 +55,17 @@ app.use((err, _req, res, _next) => {
   return res.status(500).json({ error: err?.message || 'Internal server error.' });
 });
 
-// Clean temporary files every 15 minutes (2-hour retention)
-setInterval(() => cleanExpiredFiles(2 * 60 * 60 * 1000), 15 * 60 * 1000);
+export const dbReady = initDatabase();
 
-initDatabase().then(() => {
-  app.listen(PORT, () => {
-    console.log(`compressor API server running on http://localhost:${PORT}`);
+if (!process.env.VERCEL) {
+  // Clean temporary files every 15 minutes (2-hour retention)
+  setInterval(() => cleanExpiredFiles(2 * 60 * 60 * 1000), 15 * 60 * 1000);
+
+  dbReady.then(() => {
+    app.listen(PORT, () => {
+      console.log(`compressor API server running on http://localhost:${PORT}`);
+    });
   });
-});
+}
+
+export default app;
