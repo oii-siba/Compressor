@@ -141,6 +141,14 @@ export function AuthProvider({ children }) {
       return;
     }
 
+    let redirectSettled = false;
+    let authSettled = false;
+    const finishInitialLoading = () => {
+      if (redirectSettled && authSettled) {
+        setLoading(false);
+      }
+    };
+
     getRedirectResult(auth)
       .then(async (result) => {
         if (result?.user) {
@@ -151,9 +159,14 @@ export function AuthProvider({ children }) {
         if (err?.code && err.code !== 'auth/no-current-user') {
           setAuthRedirectError(mapFirebaseError(err));
         }
+      })
+      .finally(() => {
+        redirectSettled = true;
+        finishInitialLoading();
       });
 
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      authSettled = true;
       if (firebaseUser) {
         setUser({
           uid: firebaseUser.uid,
@@ -166,7 +179,7 @@ export function AuthProvider({ children }) {
         // Reuse cached profile immediately and unblock ProtectedRoute without waiting for Firestore
         const cachedProfile = getCachedUserProfile(firebaseUser.uid);
         if (cachedProfile) setUserProfile(cachedProfile);
-        setLoading(false);
+        finishInitialLoading();
 
         ensureUserDocument(firebaseUser)
           .then((profile) => {
@@ -185,7 +198,7 @@ export function AuthProvider({ children }) {
         setMembershipLoaded(false);
         setMembershipError(null);
         setMembershipLoading(false);
-        setLoading(false);
+        finishInitialLoading();
       }
     });
 
