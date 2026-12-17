@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { optionalAuth } from '../middleware/auth.js';
 import { addHistoryEntry, ensureEntitlementUser } from '../config/store.js';
-import { getLimitsForPlan } from '../config/planLimits.js';
+import { getLimitsForPlan, isUserPro } from '../config/planLimits.js';
 import { convertDocxToPdf } from '../services/docxConverter.js';
 import { convertPdfToDocx } from '../services/pdfToDocxConverter.js';
 import {
@@ -276,7 +276,7 @@ router.post('/convert/docx-to-pdf', optionalAuth, docxUpload.single('file'), asy
         email: req.user.email,
         name: req.user.name,
       });
-      isPro = Boolean(entUser?.lifetime_access || entUser?.plan === 'PRO');
+      isPro = isUserPro(entUser);
     }
 
     const limits = getLimitsForPlan(isPro);
@@ -317,7 +317,7 @@ router.post('/convert/pdf-to-docx', optionalAuth, pdfToDocxUpload.single('file')
         email: req.user.email,
         name: req.user.name,
       });
-      isPro = Boolean(entUser?.lifetime_access || entUser?.plan === 'PRO');
+      isPro = isUserPro(entUser);
     }
 
     const limits = getLimitsForPlan(isPro);

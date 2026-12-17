@@ -29,10 +29,10 @@ function hasFfmpeg() {
 
 router.get('/', async (_req, res) => {
   const checkedAt = new Date().toISOString();
-  ensureStorageDirs();
 
   let uploadWritable = false;
   try {
+    ensureStorageDirs();
     fs.accessSync(UPLOADS_DIR, fs.constants.W_OK);
     fs.accessSync(PROCESSED_DIR, fs.constants.W_OK);
     uploadWritable = true;
@@ -50,10 +50,28 @@ router.get('/', async (_req, res) => {
     sharpOperational = false;
   }
 
-  const dbStatus = getDbStatus();
+  let dbStatus = { mode: 'local-json', connected: false };
+  try {
+    dbStatus = getDbStatus();
+  } catch {
+    dbStatus = { mode: 'local-json', connected: false };
+  }
+
   const ffmpegAvailable = hasFfmpeg();
-  const docxEngine = await detectDocxEngine();
-  const pdfToDocxEngine = await detectPdfToDocxEngine();
+
+  let docxEngine = { ready: false, engine: 'unavailable' };
+  try {
+    docxEngine = await detectDocxEngine();
+  } catch {
+    docxEngine = { ready: false, engine: 'unavailable' };
+  }
+
+  let pdfToDocxEngine = { ready: false, engine: 'unavailable' };
+  try {
+    pdfToDocxEngine = await detectPdfToDocxEngine();
+  } catch {
+    pdfToDocxEngine = { ready: false, engine: 'unavailable' };
+  }
 
   const services = [
     {
@@ -79,7 +97,7 @@ router.get('/', async (_req, res) => {
     {
       id: 'compression',
       name: 'File Compression Service',
-      status: sharpOperational ? (ffmpegAvailable ? 'Operational' : 'Operational') : 'Degraded Performance',
+      status: sharpOperational ? 'Operational' : 'Degraded Performance',
       detail: sharpOperational
         ? 'Image (Sharp), PDF (pdf-lib), ZIP (JSZip), and in-browser Video (FFmpeg.wasm) operational.'
         : 'Image processing engine unavailable.',
@@ -94,12 +112,20 @@ router.get('/', async (_req, res) => {
     },
   ];
 
-  res.setHeader('Cache-Control', 'public, max-age=10');
-  res.json({
+  const allOperational = services.every((s) => s.status === 'Operational');
+
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({
+    status: allOperational ? 'healthy' : 'degraded',
+    service: 'Compressor Backend',
+    uptime: Math.floor(process.uptime()),
+    timestamp: checkedAt,
+    checks: {
+      api: 'operational',
+      database: dbStatus.connected ? 'connected' : 'local-fallback',
+    },
     checkedAt,
-    overall: services.every((s) => s.status === 'Operational')
-      ? 'Operational'
-      : 'Degraded Performance',
+    overall: allOperational ? 'Operational' : 'Degraded Performance',
     services,
     integrations: {
       googleDrive: Boolean(process.env.GOOGLE_DRIVE_CLIENT_ID),

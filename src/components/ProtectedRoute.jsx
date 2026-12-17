@@ -36,7 +36,7 @@ export function ProtectedRoute({ children }) {
 }
 
 export function GuestOnlyRoute({ children }) {
-  const { user, loading } = useAuth();
+  const { user, loading, holdAuthRedirect } = useAuth();
 
   if (loading) {
     return (
@@ -48,7 +48,7 @@ export function GuestOnlyRoute({ children }) {
     );
   }
 
-  if (user) {
+  if (user && !holdAuthRedirect) {
     const dest = user.emailVerified ? '/dashboard' : '/verify-email';
     console.info('[AuthDiag] GuestOnlyRoute: authenticated user redirecting to', dest);
     return <Navigate to={dest} replace />;

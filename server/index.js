@@ -9,8 +9,8 @@ import fileRoutes from './routes/files.js';
 import historyRoutes from './routes/history.js';
 import healthRoutes from './routes/health.js';
 import membershipRoutes from './routes/membership.js';
-import paymentRoutes from './routes/payments.js';
 import verificationRoutes from './routes/verification.js';
+import cloudRoutes from './routes/cloud.js';
 
 const PORT = process.env.PORT || 5000;
 const app = express();
@@ -31,8 +31,8 @@ app.use('/api', fileRoutes);
 app.use('/api/history', historyRoutes);
 app.use('/api/health', healthRoutes);
 app.use('/api/membership', membershipRoutes);
-app.use('/api/payments', paymentRoutes);
 app.use('/api/verification', verificationRoutes);
+app.use('/api/cloud', cloudRoutes);
 
 // Multer & general error handler
 app.use((err, _req, res, _next) => {
@@ -61,10 +61,12 @@ if (!process.env.VERCEL) {
   // Clean temporary files every 15 minutes (2-hour retention)
   setInterval(() => cleanExpiredFiles(2 * 60 * 60 * 1000), 15 * 60 * 1000);
 
-  dbReady.then(() => {
-    app.listen(PORT, () => {
-      console.log(`compressor API server running on http://localhost:${PORT}`);
-    });
+  dbReady.catch((err) => {
+    console.warn('Database initialization warning:', err?.message || err);
+  });
+
+  app.listen(PORT, () => {
+    console.log(`compressor API server running on http://localhost:${PORT}`);
   });
 }
 

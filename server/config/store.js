@@ -1,11 +1,14 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import mongoose from 'mongoose';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DATA_DIR = path.join(__dirname, '..', 'data');
+const LOCAL_DATA_DIR = path.join(__dirname, '..', 'data');
+const TMP_DATA_DIR = path.join(os.tmpdir(), 'compressor-data');
+const DATA_DIR = process.env.VERCEL ? TMP_DATA_DIR : LOCAL_DATA_DIR;
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
 let usingMongo = false;
@@ -119,14 +122,18 @@ function withUserQuotaLock(userId, task) {
 }
 
 function ensureLocalDb() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(DB_FILE)) {
-    fs.writeFileSync(
-      DB_FILE,
-      JSON.stringify({ users: [], payments: [], history: [], quotaEvents: [], verificationTokens: [] }, null, 2)
-    );
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (!fs.existsSync(DB_FILE)) {
+      fs.writeFileSync(
+        DB_FILE,
+        JSON.stringify({ users: [], payments: [], history: [], quotaEvents: [], verificationTokens: [] }, null, 2)
+      );
+    }
+  } catch {
+    // Ignore read-only filesystem errors when running in serverless environments
   }
 }
 
@@ -147,7 +154,11 @@ function readLocalDb() {
 
 function writeLocalDb(data) {
   ensureLocalDb();
-  fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
+  try {
+    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
+  } catch {
+    // Ignore read-only filesystem write errors
+  }
 }
 
 export async function initDatabase() {

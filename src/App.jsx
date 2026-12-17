@@ -12,7 +12,6 @@ import { playGlobalClickSound } from './utils/uiSound';
 const DevelopersPage = lazy(() => import('./pages/DevelopersPage'));
 const GlossaryPage = lazy(() => import('./pages/GlossaryPage'));
 const StatusPage = lazy(() => import('./pages/StatusPage'));
-const PricingPage = lazy(() => import('./pages/PricingPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const SignupPage = lazy(() => import('./pages/SignupPage'));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
@@ -27,7 +26,6 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 const TermsPage = lazy(() => import('./pages/TermsPage'));
-const MembershipPage = lazy(() => import('./pages/MembershipPage'));
 
 function RouteFallback() {
   return (
@@ -102,7 +100,7 @@ export default function App() {
                 <Route path="/developers" element={<DevelopersPage />} />
                 <Route path="/glossary" element={<GlossaryPage />} />
                 <Route path="/status" element={<StatusPage />} />
-                <Route path="/pricing" element={<PricingPage />} />
+                <Route path="/pricing" element={<Navigate to="/" replace />} />
                 <Route path="/compress" element={<CompressPage />} />
                 <Route path="/convert" element={<ConvertPage />} />
                 <Route path="/tools" element={<ToolsPage />} />
@@ -168,14 +166,7 @@ export default function App() {
                     </ProtectedRoute>
                   }
                 />
-                <Route
-                  path="/membership"
-                  element={
-                    <ProtectedRoute>
-                      <MembershipPage />
-                    </ProtectedRoute>
-                  }
-                />
+                <Route path="/membership" element={<Navigate to="/" replace />} />
 
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>

@@ -9,8 +9,6 @@ import {
   History,
   LogOut,
   ChevronDown,
-  Crown,
-  Receipt,
 } from 'lucide-react';
 import { CompressorLogoMark, CompressorWordmark } from './CompressorLogo';
 import { useAuth } from '../context/AuthContext';
@@ -22,7 +20,6 @@ const NAV_LINKS = [
   { label: 'Developers', to: '/developers' },
   { label: 'Glossary', to: '/glossary' },
   { label: 'Status', to: '/status' },
-  { label: 'Pricing', to: '/pricing' },
 ];
 
 export default function Navbar() {
@@ -33,8 +30,9 @@ export default function Navbar() {
   const navRef = useRef(null);
   const linkRefs = useRef({});
   const dropdownRef = useRef(null);
+  const headerRef = useRef(null);
 
-  const { user, isPro, logout } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -84,9 +82,17 @@ export default function Navbar() {
   }, [updateDotPosition]);
 
   useEffect(() => {
+    setMobileOpen(false);
+    setProfileMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
     const onClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
         setProfileMenuOpen(false);
+      }
+      if (headerRef.current && !headerRef.current.contains(e.target)) {
+        setMobileOpen(false);
       }
     };
     document.addEventListener('mousedown', onClickOutside);
@@ -108,11 +114,11 @@ export default function Navbar() {
   };
 
   return (
-    <header className="relative z-30 w-full flex justify-center pt-4 sm:pt-5 px-4 sm:px-6">
+    <header ref={headerRef} className="relative z-30 w-full flex justify-center pt-3.5 sm:pt-5 px-3 sm:px-6">
       <nav
         ref={navRef}
         aria-label="Primary navigation"
-        className="relative w-full max-w-[1040px] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-[0_4px_24px_rgba(15,23,42,0.06)] px-3.5 sm:px-5 py-2 flex items-center justify-between gap-2"
+        className="relative w-full max-w-[1040px] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-[0_4px_24px_rgba(15,23,42,0.06)] px-3 sm:px-5 py-2 flex items-center justify-between gap-2"
       >
         {/* Single Moving Active Dot Indicator */}
         <span
@@ -134,7 +140,7 @@ export default function Navbar() {
           aria-label="compressor home"
         >
           <CompressorLogoMark className="w-7 h-7 sm:w-[30px] sm:h-[30px] transition-transform duration-200 group-hover:scale-105" />
-          <CompressorWordmark className="h-[19px] sm:h-[21px] w-auto text-[#2d313c] dark:text-white" />
+          <CompressorWordmark className="h-[17px] sm:h-[21px] w-auto text-[#2d313c] dark:text-white" />
         </Link>
 
         {/* Center: Navigation Links */}
@@ -187,11 +193,6 @@ export default function Navbar() {
                 >
                   <User className="w-3.5 h-3.5" />
                   <span className="max-w-[90px] truncate">{user.name.split(' ')[0]}</span>
-                  {isPro && (
-                    <span className="bg-white/25 text-white text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full leading-none">
-                      PRO
-                    </span>
-                  )}
                   <ChevronDown className="w-3.5 h-3.5 opacity-90" />
                 </button>
 
@@ -233,44 +234,6 @@ export default function Navbar() {
                       <History className="w-4 h-4 text-slate-400" />
                       <span>History</span>
                     </Link>
-                    {isPro ? (
-                      <>
-                        <Link
-                          to="/membership"
-                          role="menuitem"
-                          onClick={() => {
-                            setProfileMenuOpen(false);
-                          }}
-                          className="flex items-center gap-2.5 px-4 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                        >
-                          <Crown className="w-4 h-4 text-[#F4511E]" />
-                          <span>My Lifetime Membership</span>
-                        </Link>
-                        <Link
-                          to="/membership#payments"
-                          role="menuitem"
-                          onClick={() => {
-                            setProfileMenuOpen(false);
-                          }}
-                          className="flex items-center gap-2.5 px-4 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                        >
-                          <Receipt className="w-4 h-4 text-slate-400" />
-                          <span>Payment History</span>
-                        </Link>
-                      </>
-                    ) : (
-                      <Link
-                        to="/pricing"
-                        role="menuitem"
-                        onClick={() => {
-                          setProfileMenuOpen(false);
-                        }}
-                        className="flex items-center gap-2.5 px-4 py-2 text-[13px] font-semibold text-[#F4511E] hover:bg-orange-50/70 dark:hover:bg-orange-950/30"
-                      >
-                        <Crown className="w-4 h-4" />
-                        <span>Upgrade to Pro</span>
-                      </Link>
-                    )}
                     <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
                     <button
                       type="button"
@@ -347,42 +310,44 @@ export default function Navbar() {
             })}
           </div>
 
-          <div className="border-t border-slate-100 dark:border-slate-800 pt-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
             {user ? (
-              <>
+              <div className="grid grid-cols-2 gap-1.5">
                 <Link
                   to="/dashboard"
-                  onClick={() => {
-                    setMobileOpen(false);
-                  }}
-                  className={`text-sm font-semibold px-3 py-2 flex items-center gap-1.5 ${
+                  onClick={() => setMobileOpen(false)}
+                  className={`text-sm font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 ${
                     isRouteActive('/dashboard')
-                      ? 'text-[#F4511E]'
-                      : 'text-slate-700 dark:text-slate-200'
+                      ? 'text-[#F4511E] bg-orange-50/70 dark:bg-orange-950/30'
+                      : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
+                  <LayoutDashboard className="w-4 h-4 shrink-0" />
                   <span>Dashboard</span>
-                  {isRouteActive('/dashboard') && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#F4511E]" />
-                  )}
                 </Link>
                 <Link
-                  to="/settings"
-                  onClick={() => {
-                    setMobileOpen(false);
-                  }}
-                  className="text-sm font-medium text-slate-700 dark:text-slate-200 px-3 py-2"
+                  to="/history"
+                  onClick={() => setMobileOpen(false)}
+                  className="text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 rounded-lg flex items-center gap-1.5"
                 >
-                  Settings
+                  <History className="w-4 h-4 shrink-0 text-slate-400" />
+                  <span>History</span>
                 </Link>
                 <Link
                   to="/profile"
-                  onClick={() => {
-                    setMobileOpen(false);
-                  }}
-                  className="text-sm font-medium text-slate-700 dark:text-slate-200 px-3 py-2"
+                  onClick={() => setMobileOpen(false)}
+                  className="text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 rounded-lg flex items-center gap-1.5"
                 >
-                  Profile
+                  <User className="w-4 h-4 shrink-0 text-slate-400" />
+                  <span>Profile</span>
+                </Link>
+                <Link
+                  to="/settings"
+                  onClick={() => setMobileOpen(false)}
+                  className="text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 rounded-lg flex items-center gap-1.5"
+                >
+                  <Settings className="w-4 h-4 shrink-0 text-slate-400" />
+                  <span>Settings</span>
                 </Link>
                 <button
                   type="button"
@@ -391,13 +356,14 @@ export default function Navbar() {
                     navigate('/', { replace: true });
                     logout();
                   }}
-                  className="text-sm font-medium text-red-600 px-3 py-2"
+                  className="text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 px-3 py-2 rounded-lg flex items-center gap-1.5 text-left"
                 >
-                  Logout
+                  <LogOut className="w-4 h-4 shrink-0" />
+                  <span>Logout</span>
                 </button>
-              </>
+              </div>
             ) : (
-              <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <Link
                   to="/login"
                   onClick={() => {
@@ -416,7 +382,7 @@ export default function Navbar() {
                 >
                   Get Started
                 </Link>
-              </>
+              </div>
             )}
           </div>
         </div>

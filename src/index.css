@@ -265,3 +265,220 @@
 .minimal-scrollbar::-webkit-scrollbar-thumb:hover {
   background-color: rgba(148, 163, 184, 0.6);
 }
+
+/* 3D Neumorphism Login Lock Animations */
+.neu-card {
+  background: linear-gradient(145deg, #ffffff 0%, #f5f7fb 100%);
+  box-shadow:
+    18px 18px 40px rgba(15, 23, 42, 0.08),
+    -12px -12px 30px rgba(255, 255, 255, 0.92),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.neu-well {
+  background: linear-gradient(145deg, #f0f3f9 0%, #ffffff 100%);
+  box-shadow:
+    inset 8px 8px 18px rgba(15, 23, 42, 0.065),
+    inset -8px -8px 18px rgba(255, 255, 255, 0.95);
+}
+
+.neu-input {
+  background: #f6f8fc;
+  box-shadow:
+    inset 4px 4px 9px rgba(15, 23, 42, 0.06),
+    inset -4px -4px 9px rgba(255, 255, 255, 0.95);
+  transition: box-shadow 220ms ease, border-color 220ms ease, background-color 220ms ease;
+}
+
+.neu-input:focus {
+  background: #ffffff;
+  box-shadow:
+    inset 2px 2px 5px rgba(244, 81, 30, 0.08),
+    0 0 0 3px rgba(244, 81, 30, 0.16);
+}
+
+.neu-btn-secondary {
+  background: linear-gradient(145deg, #ffffff 0%, #f3f5fa 100%);
+  box-shadow:
+    6px 6px 14px rgba(15, 23, 42, 0.07),
+    -5px -5px 12px rgba(255, 255, 255, 0.95);
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.neu-btn-secondary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    8px 8px 18px rgba(15, 23, 42, 0.09),
+    -6px -6px 14px rgba(255, 255, 255, 0.98);
+}
+
+.neu-btn-secondary:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow:
+    inset 3px 3px 7px rgba(15, 23, 42, 0.08),
+    inset -3px -3px 7px rgba(255, 255, 255, 0.9);
+}
+
+.lock-stage {
+  perspective: 1000px;
+}
+
+.lock-morph-lock,
+.lock-morph-check {
+  transform-style: preserve-3d;
+  backface-visibility: visible;
+}
+
+@keyframes lock-rotate-out {
+  0% {
+    transform: rotateY(0deg) scale(1);
+    opacity: 1;
+  }
+  45% {
+    transform: rotateY(180deg) scale(0.84);
+    opacity: 0.4;
+  }
+  75% {
+    transform: rotateY(300deg) scale(0.58);
+    opacity: 0;
+  }
+  100% {
+    transform: rotateY(360deg) scale(0.45);
+    opacity: 0;
+  }
+}
+
+@keyframes check-rotate-in {
+  0% {
+    transform: rotateY(-180deg) scale(0.45);
+    opacity: 0;
+  }
+  35% {
+    transform: rotateY(-60deg) scale(0.72);
+    opacity: 0;
+  }
+  75% {
+    transform: rotateY(14deg) scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: rotateY(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes success-glow-pulse {
+  0% {
+    transform: scale(0.75);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.04);
+    opacity: 0.65;
+  }
+}
+
+.lock-morph-lock.is-transforming {
+  animation: lock-rotate-out 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.lock-morph-check.is-transforming {
+  animation: check-rotate-in 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-success-glow {
+  animation: success-glow-pulse 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes lock-shake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-8px) rotateZ(-2deg); }
+  36% { transform: translateX(7px) rotateZ(2deg); }
+  54% { transform: translateX(-5px) rotateZ(-1.5deg); }
+  72% { transform: translateX(4px) rotateZ(1deg); }
+  90% { transform: translateX(-2px); }
+}
+
+.animate-lock-shake {
+  animation: lock-shake 440ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes check-draw {
+  0% { stroke-dashoffset: 42; opacity: 0; }
+  25% { opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 1; }
+}
+
+.animate-check-draw {
+  stroke-dasharray: 42;
+  stroke-dashoffset: 42;
+  animation: check-draw 460ms 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes progress-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.progress-shimmer {
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.36) 50%, transparent 100%);
+  animation: progress-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes indeterminate-bar {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+
+.animate-indeterminate-bar {
+  animation: indeterminate-bar 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-spin-slow {
+  animation: spin 1.6s linear infinite;
+}
+
+@keyframes scale-in {
+  0% { transform: scale(0.7); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.animate-scale-in {
+  animation: scale-in 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neu-btn-secondary {
+    transition: none !important;
+  }
+  .lock-morph-lock.is-transforming,
+  .lock-morph-check.is-transforming,
+  .animate-success-glow,
+  .animate-lock-shake,
+  .animate-check-draw,
+  .progress-shimmer,
+  .animate-indeterminate-bar,
+  .animate-spin-slow,
+  .animate-scale-in {
+    animation: none !important;
+  }
+  .animate-indeterminate-bar {
+    width: 100% !important;
+    transform: none !important;
+  }
+  .lock-morph-lock.is-transforming {
+    opacity: 0 !important;
+  }
+  .lock-morph-check.is-transforming {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .animate-check-draw {
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+  }
+}

@@ -3,12 +3,12 @@ import { RefreshCw, CheckCircle2, AlertTriangle, XCircle, ServerOff } from 'luci
 import PageShell from '../components/PageShell';
 import { apiRequest } from '../services/api';
 
-function StatusBadge({ status }) {
-  if (status === 'Operational') {
+function StatusBadge({ status, label }) {
+  if (status === 'Operational' || status === 'healthy') {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-100 px-3 py-1 rounded-full">
         <CheckCircle2 className="w-3.5 h-3.5" />
-        <span>Operational</span>
+        <span>{label || 'Operational'}</span>
       </span>
     );
   }
@@ -76,10 +76,18 @@ export default function StatusPage() {
                   <span>Status Data Unavailable</span>
                 </div>
               ) : (
-                <div className="flex items-center gap-2.5">
-                  <StatusBadge status={health.overall} />
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <StatusBadge
+                    status={health.overall || health.status}
+                    label={
+                      health.overall === 'Operational' || health.status === 'healthy'
+                        ? 'All Systems Operational'
+                        : health.overall
+                    }
+                  />
                   <span className="text-xs text-slate-500">
-                    Checked {new Date(health.checkedAt).toLocaleTimeString()}
+                    Checked {new Date(health.checkedAt || health.timestamp).toLocaleTimeString()}
+                    {typeof health.uptime === 'number' ? ` • Uptime ${health.uptime}s` : ''}
                   </span>
                 </div>
               )}

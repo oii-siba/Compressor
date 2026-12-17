@@ -10,7 +10,6 @@ import {
   RefreshCw,
   AlertCircle,
   ArrowRight,
-  Crown,
   CheckCircle2,
 } from 'lucide-react';
 import PageShell from '../components/PageShell';
@@ -25,12 +24,6 @@ export default function DashboardPage() {
   const {
     user,
     userProfile,
-    membership,
-    membershipLoading,
-    membershipLoaded,
-    membershipError,
-    isPro,
-    refreshMembership,
     resendVerification,
     refreshUserStatus,
   } = useAuth();
@@ -76,16 +69,8 @@ export default function DashboardPage() {
       hasUser: Boolean(user),
       uid: user?.uid || null,
       emailVerified: Boolean(user?.emailVerified),
-      plan: membership?.plan || 'FREE',
-      membershipLoaded,
     });
-  }, [user?.uid, user?.emailVerified, membership?.plan, membershipLoaded]);
-
-  useEffect(() => {
-    if (user?.uid) {
-      refreshMembership().catch(() => {});
-    }
-  }, [user?.uid]);
+  }, [user?.uid, user?.emailVerified]);
 
   useEffect(() => {
     const onOutside = (e) => {
@@ -177,11 +162,6 @@ export default function DashboardPage() {
               <h1 className="font-serif font-bold text-2xl sm:text-3xl text-slate-900 dark:text-white leading-tight">
                 Welcome back, {user?.name}
               </h1>
-              {isPro && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-gradient-to-r from-[#FF6D00] to-[#F4511E] text-white shadow-sm">
-                  PRO
-                </span>
-              )}
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-1">
               <span>{user?.email}</span>
@@ -210,7 +190,6 @@ export default function DashboardPage() {
               type="button"
               onClick={() => {
                 loadOperations();
-                refreshMembership().catch(() => {});
               }}
               disabled={syncing}
               aria-label="Refresh dashboard data"
@@ -233,7 +212,7 @@ export default function DashboardPage() {
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl p-3.5 z-40">
+                <div className="absolute right-0 mt-2 w-[calc(100vw-3rem)] max-w-[320px] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl p-3.5 z-40">
                   <p className="text-xs font-bold text-slate-800 dark:text-slate-100 pb-2 border-b border-slate-100 dark:border-slate-800">
                     Notifications
                   </p>
@@ -284,136 +263,31 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* Membership & Quota Banner */}
-        {!membershipLoaded && membershipLoading ? (
-          <div className="rounded-2xl bg-[#e8f1fc] dark:bg-slate-900 border border-[#d6e5f8] dark:border-slate-800 p-4 sm:p-5 flex items-center gap-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-            <RefreshCw className="w-4 h-4 animate-spin text-[#f24e1e]" />
-            <span>Syncing your account quota from server...</span>
-          </div>
-        ) : !membershipLoaded && membershipError ? (
-          <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
-            <span>Unable to verify your account quota right now ({membershipError}).</span>
-            <button
-              type="button"
-              onClick={() => refreshMembership().catch(() => {})}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3.5 py-1.5"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Retry Sync</span>
-            </button>
-          </div>
-        ) : isPro ? (
-          <div className="rounded-2xl bg-gradient-to-r from-orange-50/90 to-white dark:from-orange-950/30 dark:to-slate-900 border border-[#f24e1e]/40 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold uppercase tracking-wider bg-gradient-to-r from-[#FF6D00] to-[#F4511E] text-white">
-                  <Crown className="w-3 h-3" /> PRO
-                </span>
-                <span className="font-bold text-slate-900 dark:text-white">
-                  Lifetime Member • Current Plan: Lifetime Pro
-                </span>
-                <span className="text-slate-300 dark:text-slate-700">|</span>
-                <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Active Permanently</span>
-                </span>
-                {membership?.payments?.[0]?.purchased_at && (
-                  <>
-                    <span className="text-slate-300 dark:text-slate-700">|</span>
-                    <span className="text-slate-600 dark:text-slate-300">
-                      Purchased:{' '}
-                      <strong>
-                        {new Date(membership.payments[0].purchased_at).toLocaleDateString()}
-                      </strong>
-                    </span>
-                  </>
-                )}
-              </div>
-              <p className="text-[11.5px] text-slate-600 dark:text-slate-300">
-                Premium access unlocked: Video Compression, custom quality &amp; resolution controls,
-                50-file batches, 100 MB/file limit, and extended history.
-              </p>
+        {/* Unlimited Free Plan Banner */}
+        <div className="rounded-2xl bg-[#e8f1fc] dark:bg-slate-900 border border-[#d6e5f8] dark:border-slate-800 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm">
+              <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold uppercase tracking-wider bg-emerald-100 text-emerald-700">
+                FREE &amp; UNLIMITED
+              </span>
+              <span className="font-bold text-slate-900 dark:text-white">
+                All Compressor &amp; Converter Tools Unlocked ($0 Forever)
+              </span>
             </div>
-
-            <div className="flex items-center gap-3">
-              <Link
-                to="/membership#payments"
-                className="text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-[#f24e1e]"
-              >
-                Payment History
-              </Link>
-              <Link
-                to="/membership"
-                className="text-xs font-semibold text-[#f24e1e] hover:underline"
-              >
-                My Membership →
-              </Link>
-            </div>
+            <p className="text-[11.5px] text-slate-600 dark:text-slate-300">
+              No daily file limits or subscriptions. Compress and convert images, PDFs, videos, and
+              ZIP archives locally in your browser.
+            </p>
           </div>
-        ) : (
-          <div className="rounded-2xl bg-[#e8f1fc] dark:bg-slate-900 border border-[#d6e5f8] dark:border-slate-800 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm">
-                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold uppercase tracking-wider bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
-                  FREE
-                </span>
-                <span className="font-bold text-slate-900 dark:text-white">
-                  Current Plan: Free ($0 Forever)
-                </span>
-                <span className="text-slate-400">•</span>
-                <span className="text-slate-600 dark:text-slate-300">
-                  Used: <strong>{membership?.usage?.todayCount ?? 0}/{membership?.limits?.dailyQuota ?? 20}</strong>
-                </span>
-                <span className="text-slate-400">•</span>
-                <span
-                  className={`font-semibold ${
-                    (membership?.usage?.remainingToday ?? 20) === 0
-                      ? 'text-red-600'
-                      : 'text-emerald-700'
-                  }`}
-                >
-                  Remaining: {membership?.usage?.remainingToday ?? 20}/
-                  {membership?.limits?.dailyQuota ?? 20}
-                </span>
-                <span className="text-slate-400">•</span>
-                <span className="text-slate-600 dark:text-slate-300">
-                  Files Processed: <strong>{membership?.usage?.totalFilesProcessed ?? 0}</strong>
-                </span>
-              </div>
 
-              {(membership?.usage?.remainingToday ?? 20) === 0 ? (
-                <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-                  <p className="font-bold">Daily Limit Reached</p>
-                  <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
-                    You have used all {membership?.limits?.dailyQuota ?? 20} processing operations.
-                    Your daily quota will reset automatically after 24 hours.
-                  </p>
-                </div>
-              ) : membership?.usage?.quotaRestored && (membership?.usage?.todayCount ?? 0) === 0 ? (
-                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3 py-2 text-xs text-emerald-900 dark:text-emerald-200">
-                  <p className="font-bold">Daily Quota Restored</p>
-                  <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5">
-                    Your fresh {membership?.limits?.dailyQuota ?? 20}-operation Free quota is ready.
-                  </p>
-                </div>
-              ) : (
-                <p className="text-[11.5px] text-slate-500">
-                  Up to {membership?.limits?.maxBatchFiles ?? 10} files/batch (
-                  {membership?.limits?.maxFileSizeMb ?? 25} MB/file). Upgrade once for $6.99 to
-                  unlock Video Compression &amp; 50-file batches.
-                </p>
-              )}
-            </div>
-
-            <Link
-              to="/pricing"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#ff5d2b] to-[#eb4417] text-white text-xs font-semibold px-4 py-2 shadow-sm shrink-0"
-            >
-              <Crown className="w-3.5 h-3.5" />
-              <span>Upgrade to Pro ($6.99)</span>
-            </Link>
-          </div>
-        )}
+          <Link
+            to="/compress"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#ff5d2b] to-[#eb4417] text-white text-xs font-semibold px-4 py-2 shadow-sm shrink-0"
+          >
+            <span>Start Compressing</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
 
         {/* 4 Dynamic Statistics Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

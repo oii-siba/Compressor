@@ -38,12 +38,12 @@ export default function PrivacyPage() {
     <div className="min-h-screen bg-[#FFFAF7] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Top Header / Navigation */}
       <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
-        <div className="max-w-[960px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-6">
-            <Link to="/" className="flex items-center gap-2" aria-label="Home">
+        <div className="max-w-[960px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-3 sm:gap-6">
+            <Link to="/" className="flex items-center gap-2 shrink-0" aria-label="Home">
               <CompressorLogoMark className="w-7 h-7" />
             </Link>
-            <nav className="flex items-center gap-5" aria-label="Legal navigation">
+            <nav className="flex items-center gap-3 sm:gap-5" aria-label="Legal navigation">
               <NavLink to="/privacy" className={navClass}>
                 Privacy
               </NavLink>

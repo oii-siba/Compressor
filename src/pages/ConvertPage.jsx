@@ -13,10 +13,10 @@ import {
   FileArchive,
   Square,
   RotateCcw,
-  Crown,
 } from 'lucide-react';
 import PageShell from '../components/PageShell';
-import PremiumLockModal from '../components/PremiumLockModal';
+import DownloadAuthModal, { useDownloadGate } from '../components/DownloadAuthModal';
+import ProcessingProgressCard from '../components/ProcessingProgressCard';
 import QuotaStatusBar from '../components/QuotaStatusBar';
 import { useAuth } from '../context/AuthContext';
 import { auth } from '../config/firebase';
@@ -42,16 +42,16 @@ const CONVERSION_GROUPS = [
       { id: 'png-webp', label: 'PNG to WebP', accept: '.png', target: 'webp', mode: 'image' },
       { id: 'webp-jpg', label: 'WebP to JPG', accept: '.webp', target: 'jpg', mode: 'image' },
       { id: 'webp-png', label: 'WebP to PNG', accept: '.webp', target: 'png', mode: 'image' },
-      { id: 'png-avif', label: 'PNG to AVIF', accept: '.png', target: 'avif', mode: 'image', proOnly: true },
-      { id: 'jpg-avif', label: 'JPG to AVIF', accept: '.jpg,.jpeg', target: 'avif', mode: 'image', proOnly: true },
+      { id: 'png-avif', label: 'PNG to AVIF', accept: '.png', target: 'avif', mode: 'image' },
+      { id: 'jpg-avif', label: 'JPG to AVIF', accept: '.jpg,.jpeg', target: 'avif', mode: 'image' },
     ],
   },
   {
     group: 'PDF Conversion',
     items: [
       { id: 'img-pdf', label: 'Images to PDF', accept: '.jpg,.jpeg,.png,.webp', target: 'pdf', mode: 'img-pdf' },
-      { id: 'pdf-jpg', label: 'PDF pages to JPG', accept: '.pdf', target: 'jpg', mode: 'pdf-img', proOnly: true },
-      { id: 'pdf-png', label: 'PDF pages to PNG', accept: '.pdf', target: 'png', mode: 'pdf-img', proOnly: true },
+      { id: 'pdf-jpg', label: 'PDF pages to JPG', accept: '.pdf', target: 'jpg', mode: 'pdf-img' },
+      { id: 'pdf-png', label: 'PDF pages to PNG', accept: '.pdf', target: 'png', mode: 'pdf-img' },
     ],
   },
   {
@@ -85,11 +85,10 @@ function parsePageSelection(input, maxPages) {
 
 export default function ConvertPage() {
   const [searchParams] = useSearchParams();
-  const { user, membership, isPro, checkQuota, recordUsage, refreshMembership } = useAuth();
+  const { user } = useAuth();
   const { settings } = useSettings();
-  const maxBatchFiles = membership?.limits?.maxBatchFiles || 10;
-  const maxFileSizeMb = membership?.limits?.maxFileSizeMb || 25;
-  const [lockModal, setLockModal] = useState({ open: false, feature: '', description: '' });
+  const maxBatchFiles = 50;
+  const maxFileSizeMb = 100;
   const fileInputRef = useRef(null);
   const previewUrlsRef = useRef([]);
   const resultUrlsRef = useRef([]);
@@ -115,10 +114,21 @@ export default function ConvertPage() {
 
   const [isDragging, setIsDragging] = useState(false);
   const [processing, setProcessing] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState(null);
+  const [progressStage, setProgressStage] = useState('Preparing File');
+  const [currentFileName, setCurrentFileName] = useState('');
+  const [batchInfo, setBatchInfo] = useState(null);
+  const [fileStatuses, setFileStatuses] = useState([]);
   const [results, setResults] = useState([]);
   const [zipAllUrl, setZipAllUrl] = useState(null);
   const [error, setError] = useState('');
+  const {
+    pendingDownload,
+    authModalOpen,
+    requestDownload,
+    resumePendingDownload,
+    closeAuthModal,
+  } = useDownloadGate(user, setError);
 
   useEffect(() => {
     supportsAvifEncoding().then(setAvifSupported);
@@ -131,28 +141,9 @@ export default function ConvertPage() {
   const addFiles = async (fileList) => {
     const rawIncoming = Array.from(fileList || []);
     if (!rawIncoming.length) return;
-    const remainingToday = membership?.usage?.remainingToday ?? 20;
-    if (!isPro && remainingToday <= 0) {
-      const msg = 'Daily Free quota reached (0/20 remaining). Upgrade to Lifetime Pro or wait for your next slot.';
-      setError(msg);
-      setLockModal({
-        open: true,
-        feature: 'Rolling 24-Hour Quota',
-        description: msg,
-      });
-      return;
-    }
     const availableSlots = maxBatchFiles - files.length;
     if (availableSlots <= 0) {
-      const msg = `Maximum of ${maxBatchFiles} files allowed per batch on your ${isPro ? 'Pro' : 'Free'} plan.`;
-      setError(msg);
-      if (!isPro) {
-        setLockModal({
-          open: true,
-          feature: 'Batch Processing (up to 50 files)',
-          description: msg,
-        });
-      }
+      setError(`Maximum of ${maxBatchFiles} files allowed per batch.`);
       return;
     }
     const incoming = rawIncoming.slice(0, availableSlots);
@@ -168,15 +159,7 @@ export default function ConvertPage() {
         continue;
       }
       if (file.size > maxBytes) {
-        const msg = `${file.name} exceeds the ${maxFileSizeMb} MB limit on your ${isPro ? 'Pro' : 'Free'} plan.`;
-        setError(msg);
-        if (!isPro) {
-          setLockModal({
-            open: true,
-            feature: '100 MB File Size Limit',
-            description: msg,
-          });
-        }
+        setError(`${file.name} exceeds the ${maxFileSizeMb} MB per-file limit.`);
         continue;
       }
       const ext = file.name.includes('.') ? file.name.split('.').pop().toUpperCase() : 'FILE';
@@ -193,15 +176,7 @@ export default function ConvertPage() {
     }
 
     if (rawIncoming.length > availableSlots) {
-      const msg = `Only ${maxBatchFiles} files are allowed per batch on your ${isPro ? 'Pro' : 'Free'} plan.`;
-      setError(msg);
-      if (!isPro) {
-        setLockModal({
-          open: true,
-          feature: 'Batch Processing (up to 50 files)',
-          description: msg,
-        });
-      }
+      setError(`Only ${maxBatchFiles} files are allowed per batch.`);
     }
 
     if (!mapped.length) return;
@@ -244,15 +219,6 @@ export default function ConvertPage() {
       return;
     }
 
-    if (activeConv.proOnly && !isPro) {
-      setLockModal({
-        open: true,
-        feature: activeConv.label,
-        description: `${activeConv.label} is an advanced conversion available with Lifetime Pro ($6.99 one-time payment).`,
-      });
-      return;
-    }
-
     cancelRef.current = false;
     const runOperationId =
       typeof crypto !== 'undefined' && crypto.randomUUID
@@ -262,32 +228,14 @@ export default function ConvertPage() {
     resultUrlsRef.current = [];
 
     setProcessing(true);
-    setProgress(5);
+    setProgress(files.length > 1 ? 0 : null);
+    setProgressStage('Preparing File');
+    setCurrentFileName(files[0]?.name || '');
+    setBatchInfo({ current: 1, total: files.length });
+    setFileStatuses(files.map((f) => ({ name: f.name, status: 'pending' })));
     setError('');
     setResults([]);
     setZipAllUrl(null);
-
-    const maxSingleFileBytes = files.reduce((m, f) => Math.max(m, f.size || 0), 0);
-    try {
-      await checkQuota({
-        count: files.length,
-        maxSingleFileBytes,
-        operationType: 'conversion',
-        usesAdvanced: Boolean(activeConv.proOnly),
-      });
-    } catch (quotaErr) {
-      setProcessing(false);
-      setProgress(0);
-      setError(quotaErr.message || 'Plan limit reached.');
-      if (!isPro && quotaErr.code) {
-        setLockModal({
-          open: true,
-          feature: quotaErr.feature || 'Daily Quota / Pro Conversion',
-          description: quotaErr.message,
-        });
-      }
-      return;
-    }
 
     try {
       const processed = [];
@@ -296,13 +244,23 @@ export default function ConvertPage() {
         for (let i = 0; i < files.length; i++) {
           if (cancelRef.current) break;
           const entry = files[i];
+          setCurrentFileName(entry.name);
+          setBatchInfo({ current: i + 1, total: files.length });
+          setProgressStage('Reading File');
+          setFileStatuses((prev) =>
+            prev.map((item, idx) => (idx === i ? { ...item, status: 'processing' } : item))
+          );
           if (!entry.name.toLowerCase().endsWith('.pdf')) {
             processed.push({
               originalName: entry.name,
               error: `Expected a PDF file for ${activeConv.label}.`,
             });
+            setFileStatuses((prev) =>
+              prev.map((item, idx) => (idx === i ? { ...item, status: 'error' } : item))
+            );
             continue;
           }
+          setProgressStage('Processing');
           const selectedPages = pdfPageCount
             ? parsePageSelection(pageRangeInput, pdfPageCount)
             : null;
@@ -317,29 +275,44 @@ export default function ConvertPage() {
             res.pages.forEach((p) => resultUrlsRef.current.push(p.downloadUrl));
           }
           processed.push(res);
+          setFileStatuses((prev) =>
+            prev.map((item, idx) => (idx === i ? { ...item, status: 'done' } : item))
+          );
         }
       } else if (activeConv.mode === 'img-pdf') {
+        setProgressStage('Processing');
+        setCurrentFileName(files.length > 1 ? `${files.length} images → PDF` : files[0]?.name);
         const res = await imagesToPdfClient(
           files.map((f) => f.file),
           { paperSize, orientation, margin }
         );
         resultUrlsRef.current.push(res.downloadUrl);
         processed.push(res);
+        setFileStatuses(files.map((f) => ({ name: f.name, status: 'done' })));
         setProgress(100);
       } else if (activeConv.mode === 'pdf-docx') {
         const idToken = auth?.currentUser ? await auth.currentUser.getIdToken().catch(() => null) : null;
         for (let i = 0; i < files.length; i++) {
           if (cancelRef.current) break;
           const entry = files[i];
+          setCurrentFileName(entry.name);
+          setBatchInfo({ current: i + 1, total: files.length });
+          setProgressStage('Reading File');
+          setFileStatuses((prev) =>
+            prev.map((item, idx) => (idx === i ? { ...item, status: 'processing' } : item))
+          );
           if (!entry.name.toLowerCase().endsWith('.pdf')) {
             processed.push({
               originalName: entry.name,
               error: 'Only .pdf files are supported for PDF to DOCX conversion.',
             });
+            setFileStatuses((prev) =>
+              prev.map((item, idx) => (idx === i ? { ...item, status: 'error' } : item))
+            );
             continue;
           }
           try {
-            setProgress(Math.max(15, Math.round((i / files.length) * 90) + 10));
+            setProgressStage('Processing');
             const controller = new AbortController();
             const abortInterval = setInterval(() => {
               if (cancelRef.current) controller.abort();
@@ -397,7 +370,7 @@ export default function ConvertPage() {
             continue;
           }
           try {
-            setProgress(Math.max(15, Math.round((i / files.length) * 90) + 10));
+            setProgressStage('Processing');
             const formData = new FormData();
             formData.append('file', entry.file);
             const res = await fetch('/api/convert/docx-to-pdf', {
@@ -447,6 +420,12 @@ export default function ConvertPage() {
         for (let i = 0; i < files.length; i++) {
           if (cancelRef.current) break;
           const entry = files[i];
+          setCurrentFileName(entry.name);
+          setBatchInfo({ current: i + 1, total: files.length });
+          setProgressStage('Processing');
+          setFileStatuses((prev) =>
+            prev.map((item, idx) => (idx === i ? { ...item, status: 'processing' } : item))
+          );
           try {
             const res = await processImageClient(entry.file, {
               quality,
@@ -458,13 +437,21 @@ export default function ConvertPage() {
             res.beforeUrl = entry.previewUrl;
             resultUrlsRef.current.push(res.downloadUrl);
             processed.push(res);
+            setFileStatuses((prev) =>
+              prev.map((item, idx) => (idx === i ? { ...item, status: 'done' } : item))
+            );
           } catch (err) {
             processed.push({
               originalName: entry.name,
               error: err.message || 'Conversion failed.',
             });
+            setFileStatuses((prev) =>
+              prev.map((item, idx) => (idx === i ? { ...item, status: 'error' } : item))
+            );
           }
-          setProgress(Math.round(((i + 1) / files.length) * 100));
+          if (files.length > 1) {
+            setProgress(Math.round(((i + 1) / files.length) * 100));
+          }
         }
       }
 
@@ -472,29 +459,18 @@ export default function ConvertPage() {
         setError('Conversion cancelled.');
       }
 
+      setProgressStage('Finalizing');
       setResults(processed);
 
       const successful = processed.filter((r) => !r.error && r.blob);
-      if (successful.length > 0 && user) {
-        const successBytes = successful.reduce((sum, item) => sum + (item.originalSize || 0), 0);
-        const successMaxBytes = successful.reduce((m, item) => Math.max(m, item.originalSize || 0), 0);
-        await recordUsage({
-          operationId: runOperationId,
-          count: successful.length,
-          bytes: successBytes,
-          maxSingleFileBytes: successMaxBytes,
-          operationType: 'conversion',
-          isBatch: successful.length > 1,
-          usesAdvanced: Boolean(activeConv.proOnly),
-        }).catch((recErr) => {
-          setError((prev) => prev || recErr?.message || 'Unable to sync quota with server.');
-          refreshMembership().catch(() => {});
-        });
-      }
       if (successful.length > 1) {
         const bundled = await bundleBlobsAsZip(successful, 'converted-images.zip');
         resultUrlsRef.current.push(bundled.downloadUrl);
         setZipAllUrl(bundled);
+      }
+      if (successful.length > 0) {
+        setProgressStage('Completed');
+        setProgress(100);
       }
 
       if (user?.uid) {
@@ -553,14 +529,6 @@ export default function ConvertPage() {
                       key={item.id}
                       type="button"
                       onClick={() => {
-                        if (item.proOnly && !isPro) {
-                          setLockModal({
-                            open: true,
-                            feature: item.label,
-                            description: `${item.label} is an advanced conversion available with Lifetime Pro ($6.99 one-time payment).`,
-                          });
-                          return;
-                        }
                         setActiveConv(item);
                         setError('');
                         setResults([]);
@@ -573,11 +541,6 @@ export default function ConvertPage() {
                       }`}
                     >
                       <span>{item.label}</span>
-                      {item.proOnly && !isPro && (
-                        <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-full bg-orange-100 text-[#f24e1e]">
-                          <Crown className="w-2.5 h-2.5" /> PRO
-                        </span>
-                      )}
                     </button>
                   );
                 })}
@@ -810,18 +773,35 @@ export default function ConvertPage() {
                       className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold px-4 py-2"
                     >
                       <Square className="w-3.5 h-3.5" />
-                      <span>Cancel ({progress}%)</span>
+                      <span>{typeof progress === 'number' ? `Cancel (${progress}%)` : 'Cancel'}</span>
                     </button>
                   )}
                 </div>
 
-                {processing && (
-                  <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
-                    <div
-                      className="bg-gradient-to-r from-[#f8572a] to-[#ec4899] h-full transition-all duration-200"
-                      style={{ width: `${progress}%` }}
-                    />
-                  </div>
+                {(processing || results.some((r) => !r.error)) && (
+                  <ProcessingProgressCard
+                    isProcessing={processing}
+                    isCompleted={!processing && results.some((r) => !r.error)}
+                    operationType="convert"
+                    progress={progress}
+                    stage={progressStage}
+                    currentFileName={currentFileName}
+                    batchInfo={batchInfo}
+                    fileStatuses={fileStatuses}
+                    onCancel={processing ? () => { cancelRef.current = true; } : null}
+                    summary={(() => {
+                      const ok = results.filter((r) => !r.error);
+                      if (!ok.length) return null;
+                      const totalOriginalSize = ok.reduce((s, r) => s + (r.originalSize || 0), 0);
+                      const totalFinalSize = ok.reduce((s, r) => s + (r.finalSize || 0), 0);
+                      const spaceSaved = Math.max(0, totalOriginalSize - totalFinalSize);
+                      const percentage =
+                        totalOriginalSize > 0
+                          ? Math.max(0, Math.round((spaceSaved / totalOriginalSize) * 100))
+                          : 0;
+                      return { totalOriginalSize, totalFinalSize, spaceSaved, percentage };
+                    })()}
+                  />
                 )}
               </div>
             )}
@@ -849,14 +829,14 @@ export default function ConvertPage() {
                     <span>Conversion complete (processed locally)</span>
                   </div>
                   {zipAllUrl && (
-                    <a
-                      href={zipAllUrl.downloadUrl}
-                      download={zipAllUrl.name}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold px-3 py-1.5"
+                    <button
+                      type="button"
+                      onClick={() => requestDownload(zipAllUrl.downloadUrl, zipAllUrl.name)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold px-3 py-1.5 cursor-pointer"
                     >
                       <FileArchive className="w-3.5 h-3.5" />
                       <span>Download All (ZIP)</span>
-                    </a>
+                    </button>
                   )}
                 </div>
 
@@ -896,29 +876,29 @@ export default function ConvertPage() {
                             </div>
                           </div>
 
-                          <a
-                            href={res.downloadUrl}
-                            download={res.processedName}
-                            className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold px-3 py-1.5 rounded-lg"
+                          <button
+                            type="button"
+                            onClick={() => requestDownload(res.downloadUrl, res.processedName)}
+                            className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5 text-[#f24e1e]" />
                             <span>Download</span>
-                          </a>
+                          </button>
                         </div>
 
                         {/* Individual PDF Page Downloads */}
                         {res.pages && res.pages.length > 1 && (
                           <div className="flex flex-wrap gap-1.5 pt-2 border-t border-emerald-200/60">
                             {res.pages.map((pg) => (
-                              <a
+                              <button
                                 key={pg.pageNumber}
-                                href={pg.downloadUrl}
-                                download={pg.name}
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold bg-white border border-slate-200 px-2.5 py-1 rounded-md text-slate-700 hover:text-[#f24e1e]"
+                                type="button"
+                                onClick={() => requestDownload(pg.downloadUrl, pg.name)}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold bg-white border border-slate-200 px-2.5 py-1 rounded-md text-slate-700 hover:text-[#f24e1e] cursor-pointer"
                               >
                                 <Download className="w-3 h-3" />
                                 <span>Page {pg.pageNumber}</span>
-                              </a>
+                              </button>
                             ))}
                           </div>
                         )}
@@ -931,11 +911,11 @@ export default function ConvertPage() {
           </div>
         </div>
       </div>
-      <PremiumLockModal
-        isOpen={lockModal.open}
-        onClose={() => setLockModal((p) => ({ ...p, open: false }))}
-        featureName={lockModal.feature}
-        description={lockModal.description}
+      <DownloadAuthModal
+        isOpen={authModalOpen}
+        pendingDownload={pendingDownload}
+        onClose={closeAuthModal}
+        onAuthenticated={resumePendingDownload}
       />
     </PageShell>
   );

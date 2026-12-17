@@ -16,11 +16,12 @@ import {
   FileArchive,
   Square,
   RotateCcw,
-  Crown,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
-import PremiumLockModal from './PremiumLockModal';
+import DownloadAuthModal, { useDownloadGate } from './DownloadAuthModal';
+import CloudImportModal from './CloudImportModal';
+import ProcessingProgressCard from './ProcessingProgressCard';
 import QuotaStatusBar from './QuotaStatusBar';
 import { apiRequest } from '../services/api';
 import { saveProcessingHistory } from '../services/firestoreHistory';
@@ -42,11 +43,18 @@ export default function UploadSection({
   initialOperation = 'compress',
   initialTargetFormat = 'webp',
 }) {
-  const { user, membership, isPro, checkQuota, recordUsage, refreshMembership } = useAuth();
+  const { user } = useAuth();
   const { settings, setSettings } = useSettings();
-  const maxBatchFiles = membership?.limits?.maxBatchFiles || 10;
-  const maxAllowedMb = membership?.limits?.maxFileSizeMb || settings.maxFileSizeMb || 25;
-  const [lockModal, setLockModal] = useState({ open: false, feature: '', description: '' });
+  const maxBatchFiles = 50;
+  const maxAllowedMb = settings.maxFileSizeMb || 100;
+  const [errorMsg, setErrorMsg] = useState('');
+  const {
+    pendingDownload,
+    authModalOpen,
+    requestDownload,
+    resumePendingDownload,
+    closeAuthModal,
+  } = useDownloadGate(user, setErrorMsg);
   const fileInputRef = useRef(null);
   const optionsRef = useRef(null);
   const previewUrlsRef = useRef([]);
@@ -68,16 +76,15 @@ export default function UploadSection({
   const [bundleZip, setBundleZip] = useState(false);
 
   const [processing, setProcessing] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState(null);
+  const [progressStage, setProgressStage] = useState('Preparing File');
+  const [currentFileName, setCurrentFileName] = useState('');
+  const [batchInfo, setBatchInfo] = useState(null);
+  const [fileStatuses, setFileStatuses] = useState([]);
   const [results, setResults] = useState([]);
-  const [errorMsg, setErrorMsg] = useState('');
   const [zipAllUrl, setZipAllUrl] = useState(null);
 
   const [showCloudModal, setShowCloudModal] = useState(false);
-  const [cloudIntegrations, setCloudIntegrations] = useState({
-    googleDrive: false,
-    dropbox: false,
-  });
 
   useEffect(() => {
     setOperation(initialOperation);
@@ -97,16 +104,8 @@ export default function UploadSection({
     return () => document.removeEventListener('mousedown', onOutside);
   }, []);
 
-  const openCloudImport = async () => {
+  const openCloudImport = () => {
     setShowCloudModal(true);
-    try {
-      const health = await apiRequest('/api/health');
-      if (health.integrations) {
-        setCloudIntegrations(health.integrations);
-      }
-    } catch {
-      // Keep default false
-    }
   };
 
   const addFiles = async (fileList) => {
@@ -118,33 +117,13 @@ export default function UploadSection({
 
     const availableSlots = maxBatchFiles - selectedFiles.length;
     if (availableSlots <= 0) {
-      const msg = `Maximum of ${maxBatchFiles} files allowed at once on your ${isPro ? 'Pro' : 'Free'} plan.`;
-      setErrorMsg(msg);
-      if (!isPro) {
-        setLockModal({
-          open: true,
-          feature: 'Batch Processing (up to 50 files)',
-          description: msg,
-        });
-      }
+      setErrorMsg(`Maximum of ${maxBatchFiles} files allowed at once per batch.`);
       return;
     }
 
     const maxBytes = maxAllowedMb * 1024 * 1024;
-    const remainingToday = membership?.usage?.remainingToday ?? 20;
     const accepted = [];
     const warnings = [];
-
-    if (!isPro && remainingToday <= 0) {
-      const msg = 'Daily Free quota reached (0/20 remaining). Upgrade to Lifetime Pro or wait for your next slot.';
-      setErrorMsg(msg);
-      setLockModal({
-        open: true,
-        feature: 'Rolling 24-Hour Quota',
-        description: msg,
-      });
-      return;
-    }
 
     for (const file of incoming.slice(0, availableSlots)) {
       const ext = file.name.includes('.') ? file.name.split('.').pop().toUpperCase() : 'FILE';
@@ -158,13 +137,6 @@ export default function UploadSection({
       }
       if (file.size > maxBytes) {
         warnings.push(`${file.name} exceeds ${maxAllowedMb}MB limit.`);
-        if (!isPro) {
-          setLockModal({
-            open: true,
-            feature: '100 MB File Size Limit',
-            description: `${file.name} exceeds the ${maxAllowedMb} MB Free limit. Lifetime Pro supports up to 100 MB per file.`,
-          });
-        }
         continue;
       }
 
@@ -183,24 +155,10 @@ export default function UploadSection({
     }
 
     if (incoming.length > availableSlots) {
-      const msg = `Limit is ${maxBatchFiles} files at once on your ${isPro ? 'Pro' : 'Free'} plan.`;
-      warnings.push(msg);
-      if (!isPro) {
-        setLockModal({
-          open: true,
-          feature: 'Batch Processing (up to 50 files)',
-          description: `${msg} Upgrade to Lifetime Pro to process up to 50 files per batch.`,
-        });
-      }
+      warnings.push(`Maximum of ${maxBatchFiles} files allowed at once per batch.`);
     }
     if (warnings.length) {
       setErrorMsg(warnings.join(' '));
-    }
-
-    if (!isPro && selectedFiles.length + accepted.length > remainingToday) {
-      warnings.push(
-        `You have ${remainingToday} processing unit(s) remaining in your 24h quota, so only up to ${remainingToday} file(s) can be processed.`
-      );
     }
 
     if (!accepted.length) return;
@@ -255,37 +213,22 @@ export default function UploadSection({
     resultUrlsRef.current = [];
 
     setProcessing(true);
-    setProgress(5);
+    setProgress(selectedFiles.length > 1 ? 0 : null);
+    setProgressStage('Preparing File');
+    setCurrentFileName(selectedFiles[0]?.name || '');
+    setBatchInfo({ current: 1, total: selectedFiles.length });
+    setFileStatuses(selectedFiles.map((f) => ({ name: f.name, status: 'pending' })));
     setErrorMsg('');
     setResults([]);
     setZipAllUrl(null);
-
-    const maxSingleFileBytes = selectedFiles.reduce((m, f) => Math.max(m, f.size || 0), 0);
-    try {
-      await checkQuota({
-        count: selectedFiles.length,
-        maxSingleFileBytes,
-        operationType: operation === 'compress' ? 'compression' : 'conversion',
-      });
-    } catch (quotaErr) {
-      setProcessing(false);
-      setProgress(0);
-      setErrorMsg(quotaErr.message || 'Plan limit reached.');
-      if (!isPro && quotaErr.code) {
-        setLockModal({
-          open: true,
-          feature: quotaErr.feature || 'Daily Quota / Batch Limit',
-          description: quotaErr.message,
-        });
-      }
-      return;
-    }
 
     try {
       let processedFiles = [];
 
       if (operation === 'compress') {
         if (bundleZip && selectedFiles.length > 1) {
+          setProgressStage('Optimizing');
+          setCurrentFileName('compressed-archive.zip');
           const zipped = await createZipClient(
             selectedFiles.map((s) => s.file),
             'compressed-archive.zip',
@@ -293,12 +236,20 @@ export default function UploadSection({
           );
           resultUrlsRef.current.push(zipped.downloadUrl);
           processedFiles = [zipped];
+          setFileStatuses(selectedFiles.map((f) => ({ name: f.name, status: 'done' })));
         } else {
           for (let i = 0; i < selectedFiles.length; i++) {
             if (cancelRef.current) break;
             const entry = selectedFiles[i];
+            setCurrentFileName(entry.name);
+            setBatchInfo({ current: i + 1, total: selectedFiles.length });
+            setProgressStage('Reading File');
+            setFileStatuses((prev) =>
+              prev.map((item, idx) => (idx === i ? { ...item, status: 'processing' } : item))
+            );
             try {
               let res;
+              setProgressStage('Optimizing');
               if (IMAGE_EXTS.has(entry.ext)) {
                 res = await processImageClient(entry.file, {
                   ...settings,
@@ -308,30 +259,47 @@ export default function UploadSection({
               } else if (entry.ext === 'PDF') {
                 res = await compressPdfClient(entry.file, settings);
               } else {
-                res = await createZipClient([entry.file], `${entry.name}.zip`);
+                res = await createZipClient([entry.file], `${entry.name}.zip`, (pct) => {
+                  if (selectedFiles.length === 1) setProgress(pct);
+                });
               }
               resultUrlsRef.current.push(res.downloadUrl);
               processedFiles.push(res);
+              setFileStatuses((prev) =>
+                prev.map((item, idx) => (idx === i ? { ...item, status: 'done' } : item))
+              );
             } catch (fileErr) {
               processedFiles.push({
                 originalName: entry.name,
                 error: fileErr.message || 'Failed to process file.',
               });
+              setFileStatuses((prev) =>
+                prev.map((item, idx) => (idx === i ? { ...item, status: 'error' } : item))
+              );
             }
-            setProgress(Math.round(((i + 1) / selectedFiles.length) * 100));
+            if (selectedFiles.length > 1) {
+              setProgress(Math.round(((i + 1) / selectedFiles.length) * 100));
+            }
           }
         }
       } else {
         // Convert operation
         if (targetFormat === 'pdf') {
+          setProgressStage('Processing');
+          setCurrentFileName(
+            selectedFiles.length > 1 ? `${selectedFiles.length} images → PDF` : selectedFiles[0]?.name
+          );
           const pdfRes = await imagesToPdfClient(
             selectedFiles.map((s) => s.file),
             { paperSize: 'fit', orientation: 'portrait', margin: 'small' }
           );
           resultUrlsRef.current.push(pdfRes.downloadUrl);
           processedFiles = [pdfRes];
+          setFileStatuses(selectedFiles.map((f) => ({ name: f.name, status: 'done' })));
           setProgress(100);
         } else if (targetFormat === 'zip') {
+          setProgressStage('Optimizing');
+          setCurrentFileName('converted-archive.zip');
           const zipRes = await createZipClient(
             selectedFiles.map((s) => s.file),
             'converted-archive.zip',
@@ -339,10 +307,17 @@ export default function UploadSection({
           );
           resultUrlsRef.current.push(zipRes.downloadUrl);
           processedFiles = [zipRes];
+          setFileStatuses(selectedFiles.map((f) => ({ name: f.name, status: 'done' })));
         } else {
           for (let i = 0; i < selectedFiles.length; i++) {
             if (cancelRef.current) break;
             const entry = selectedFiles[i];
+            setCurrentFileName(entry.name);
+            setBatchInfo({ current: i + 1, total: selectedFiles.length });
+            setProgressStage('Processing');
+            setFileStatuses((prev) =>
+              prev.map((item, idx) => (idx === i ? { ...item, status: 'processing' } : item))
+            );
             try {
               const res = await processImageClient(entry.file, {
                 ...settings,
@@ -351,13 +326,21 @@ export default function UploadSection({
               });
               resultUrlsRef.current.push(res.downloadUrl);
               processedFiles.push(res);
+              setFileStatuses((prev) =>
+                prev.map((item, idx) => (idx === i ? { ...item, status: 'done' } : item))
+              );
             } catch (fileErr) {
               processedFiles.push({
                 originalName: entry.name,
                 error: fileErr.message || 'Conversion failed.',
               });
+              setFileStatuses((prev) =>
+                prev.map((item, idx) => (idx === i ? { ...item, status: 'error' } : item))
+              );
             }
-            setProgress(Math.round(((i + 1) / selectedFiles.length) * 100));
+            if (selectedFiles.length > 1) {
+              setProgress(Math.round(((i + 1) / selectedFiles.length) * 100));
+            }
           }
         }
       }
@@ -366,39 +349,42 @@ export default function UploadSection({
         setErrorMsg('Processing cancelled. Original files remain ready.');
       }
 
+      setProgressStage('Finalizing');
       setResults(processedFiles);
 
       const successful = processedFiles.filter((r) => !r.error && r.blob);
-      if (successful.length > 0 && user) {
-        const successBytes = successful.reduce((sum, item) => sum + (item.originalSize || 0), 0);
-        const successMaxBytes = successful.reduce((m, item) => Math.max(m, item.originalSize || 0), 0);
-        await recordUsage({
-          operationId: runOperationId,
-          count: successful.length,
-          bytes: successBytes,
-          maxSingleFileBytes: successMaxBytes,
-          operationType: operation === 'compress' ? 'compression' : 'conversion',
-          isBatch: successful.length > 1,
-        }).catch((recErr) => {
-          setErrorMsg((prev) => prev || recErr?.message || 'Unable to sync quota with server.');
-          refreshMembership().catch(() => {});
-        });
-      }
       if (successful.length > 1) {
         const bundled = await bundleBlobsAsZip(successful, 'compressor-batch.zip');
         resultUrlsRef.current.push(bundled.downloadUrl);
         setZipAllUrl(bundled);
       }
+      if (successful.length > 0) {
+        setProgressStage('Completed');
+        setProgress(100);
+      }
 
       if (settings.autoDownload && successful.length > 0) {
-        successful.forEach((item) => {
-          const link = document.createElement('a');
-          link.href = item.downloadUrl;
-          link.download = item.processedName;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-        });
+        if (user) {
+          successful.forEach((item) => {
+            const link = document.createElement('a');
+            link.href = item.downloadUrl;
+            link.download = item.processedName;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+          });
+        } else {
+          requestDownload(
+            null,
+            successful.length > 1
+              ? `${successful.length} processed files`
+              : successful[0].processedName,
+            successful.map((item) => ({
+              url: item.downloadUrl,
+              fileName: item.processedName,
+            }))
+          );
+        }
       }
 
       if (user?.uid) {
@@ -433,8 +419,8 @@ export default function UploadSection({
       {/* Light-blue tinted outer upload panel */}
       <div className="bg-[#e8f1fc] dark:bg-slate-900/90 border border-[#d6e5f8] dark:border-slate-700 rounded-[18px] p-3 sm:p-3.5 shadow-[0_8px_30px_rgba(37,99,235,0.06)]">
         {/* Top-left controls: Compression Options & Cloud Import */}
-        <div className="flex items-center justify-between gap-2 mb-2.5 px-0.5">
-          <div className="flex items-center gap-2 relative" ref={optionsRef}>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 px-0.5">
+          <div className="flex flex-wrap items-center gap-2 relative" ref={optionsRef}>
             <button
               type="button"
               onClick={() => setShowOptions((prev) => !prev)}
@@ -460,7 +446,7 @@ export default function UploadSection({
             </button>
 
             {showOptions && (
-              <div className="absolute left-0 top-10 z-40 w-[290px] sm:w-[320px] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl p-4 space-y-3.5 text-left">
+              <div className="absolute left-0 top-10 z-40 w-[calc(100vw-3rem)] max-w-[320px] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl p-4 space-y-3.5 text-left">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
                     Compression Options
@@ -510,11 +496,6 @@ export default function UploadSection({
                       className="font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5"
                     >
                       <span>Compression Quality</span>
-                      {!isPro && (
-                        <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-full bg-orange-100 text-[#f24e1e]">
-                          <Crown className="w-2.5 h-2.5" /> PRO
-                        </span>
-                      )}
                     </label>
                     <span className="font-bold text-[#f24e1e]">{settings.quality}%</span>
                   </div>
@@ -525,18 +506,9 @@ export default function UploadSection({
                     max="95"
                     step="5"
                     value={settings.quality}
-                    onChange={(e) => {
-                      if (!isPro) {
-                        setLockModal({
-                          open: true,
-                          feature: 'Custom Compression Quality',
-                          description:
-                            'Free users can use Low, Medium, and High presets. Upgrade to Lifetime Pro for fine-grained quality control.',
-                        });
-                        return;
-                      }
-                      setSettings((prev) => ({ ...prev, quality: Number(e.target.value) }));
-                    }}
+                    onChange={(e) =>
+                      setSettings((prev) => ({ ...prev, quality: Number(e.target.value) }))
+                    }
                     className="w-full accent-[#f24e1e]"
                   />
                 </div>
@@ -548,60 +520,37 @@ export default function UploadSection({
                     </label>
                     <select
                       value={settings.defaultOutputFormat}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (!isPro && val === 'avif') {
-                          setLockModal({
-                            open: true,
-                            feature: 'AVIF Advanced Format',
-                            description: 'AVIF compression & conversion is included in Lifetime Pro.',
-                          });
-                          return;
-                        }
-                        setSettings((prev) => ({ ...prev, defaultOutputFormat: val }));
-                      }}
+                      onChange={(e) =>
+                        setSettings((prev) => ({ ...prev, defaultOutputFormat: e.target.value }))
+                      }
                       className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
                     >
                       <option value="original">Original</option>
                       <option value="webp">WebP</option>
                       <option value="jpeg">JPEG</option>
                       <option value="png">PNG</option>
-                      <option value="avif">AVIF {!isPro ? '(Pro)' : ''}</option>
+                      <option value="avif">AVIF</option>
                     </select>
                   </div>
 
                   <div>
-                    <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
+                    <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       <span>Max Width</span>
-                      {!isPro && (
-                        <span className="text-[9px] font-extrabold uppercase px-1 py-0.5 rounded-full bg-orange-100 text-[#f24e1e]">
-                          PRO
-                        </span>
-                      )}
                     </label>
                     <select
                       value={settings.maxWidth || ''}
-                      onChange={(e) => {
-                        if (!isPro && e.target.value) {
-                          setLockModal({
-                            open: true,
-                            feature: 'Advanced Resolution Controls',
-                            description:
-                              'Custom width resizing is a Lifetime Pro feature ($6.99 one-time payment).',
-                          });
-                          return;
-                        }
+                      onChange={(e) =>
                         setSettings((prev) => ({
                           ...prev,
                           maxWidth: e.target.value ? Number(e.target.value) : null,
-                        }));
-                      }}
+                        }))
+                      }
                       className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
                     >
                       <option value="">Original</option>
-                      <option value="1920">1920px {!isPro ? '(Pro)' : ''}</option>
-                      <option value="1280">1280px {!isPro ? '(Pro)' : ''}</option>
-                      <option value="800">800px {!isPro ? '(Pro)' : ''}</option>
+                      <option value="1920">1920px</option>
+                      <option value="1280">1280px</option>
+                      <option value="800">800px</option>
                     </select>
                   </div>
                 </div>
@@ -831,18 +780,35 @@ export default function UploadSection({
                     className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 text-white text-[12.5px] font-semibold px-4 py-2"
                   >
                     <Square className="w-3.5 h-3.5" />
-                    <span>Cancel ({progress}%)</span>
+                    <span>{typeof progress === 'number' ? `Cancel (${progress}%)` : 'Cancel'}</span>
                   </button>
                 )}
               </div>
 
-              {processing && (
-                <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
-                  <div
-                    className="bg-gradient-to-r from-[#f8572a] to-[#ec4899] h-full transition-all duration-200"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
+              {(processing || results.some((r) => !r.error)) && (
+                <ProcessingProgressCard
+                  isProcessing={processing}
+                  isCompleted={!processing && results.some((r) => !r.error)}
+                  operationType={operation}
+                  progress={progress}
+                  stage={progressStage}
+                  currentFileName={currentFileName}
+                  batchInfo={batchInfo}
+                  fileStatuses={fileStatuses}
+                  onCancel={processing ? () => { cancelRef.current = true; } : null}
+                  summary={(() => {
+                    const ok = results.filter((r) => !r.error);
+                    if (!ok.length) return null;
+                    const totalOriginalSize = ok.reduce((s, r) => s + (r.originalSize || 0), 0);
+                    const totalFinalSize = ok.reduce((s, r) => s + (r.finalSize || 0), 0);
+                    const spaceSaved = Math.max(0, totalOriginalSize - totalFinalSize);
+                    const percentage =
+                      totalOriginalSize > 0
+                        ? Math.max(0, Math.round((spaceSaved / totalOriginalSize) * 100))
+                        : 0;
+                    return { totalOriginalSize, totalFinalSize, spaceSaved, percentage };
+                  })()}
+                />
               )}
             </div>
           )}
@@ -870,14 +836,14 @@ export default function UploadSection({
                   <span>Processed locally in browser</span>
                 </div>
                 {zipAllUrl && (
-                  <a
-                    href={zipAllUrl.downloadUrl}
-                    download={zipAllUrl.name}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-white dark:text-slate-900 text-white text-[11.5px] font-semibold px-3 py-1.5"
+                  <button
+                    type="button"
+                    onClick={() => requestDownload(zipAllUrl.downloadUrl, zipAllUrl.name)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-white dark:text-slate-900 text-white text-[11.5px] font-semibold px-3 py-1.5 cursor-pointer"
                   >
                     <FileArchive className="w-3.5 h-3.5" />
                     <span>Download All (ZIP)</span>
-                  </a>
+                  </button>
                 )}
               </div>
 
@@ -929,14 +895,14 @@ export default function UploadSection({
                           )}
                         </div>
 
-                        <a
-                          href={res.downloadUrl}
-                          download={res.processedName}
-                          className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 text-[12px] font-semibold px-3 py-1.5 rounded-lg shadow-xs transition-colors"
+                        <button
+                          type="button"
+                          onClick={() => requestDownload(res.downloadUrl, res.processedName)}
+                          className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 text-[12px] font-semibold px-3 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5 text-[#f24e1e]" />
                           <span>Download</span>
-                        </a>
+                        </button>
                       </>
                     )}
                   </li>
@@ -951,78 +917,16 @@ export default function UploadSection({
         </p>
       </div>
 
-      {/* Cloud Import Modal */}
-      {showCloudModal && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4"
-          onClick={() => setShowCloudModal(false)}
-        >
-          <div
-            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl w-full max-w-sm p-5 sm:p-6 text-center"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowCloudModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
-                aria-label="Close cloud import modal"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 flex items-center justify-center mx-auto mb-3">
-              <Cloud className="w-6 h-6" />
-            </div>
-
-            <div className="inline-flex items-center gap-1 bg-amber-100 text-amber-800 text-[11px] font-bold px-2.5 py-0.5 rounded-full mb-2">
-              <Sparkles className="w-3 h-3" />
-              <span>COMING SOON</span>
-            </div>
-
-            <h3 className="text-[16px] font-bold text-slate-800 dark:text-slate-100">
-              Cloud Import – Coming Soon
-            </h3>
-            <p className="mt-1.5 text-[13px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              Google Drive and Dropbox API credentials are not configured yet. Please select or drag
-              files directly from your device.
-            </p>
-
-            <div className="mt-4 space-y-2 text-left">
-              {[
-                { name: 'Google Drive', enabled: cloudIntegrations.googleDrive },
-                { name: 'Dropbox', enabled: cloudIntegrations.dropbox },
-              ].map((provider) => (
-                <div
-                  key={provider.name}
-                  className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/70 opacity-75"
-                >
-                  <span className="text-[13px] font-medium text-slate-700 dark:text-slate-200">
-                    {provider.name}
-                  </span>
-                  <span className="text-[10.5px] font-semibold text-slate-500 bg-slate-200/70 dark:bg-slate-700 dark:text-slate-300 px-2 py-0.5 rounded-full">
-                    {provider.enabled ? 'Ready' : 'Coming Soon'}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowCloudModal(false)}
-              className="mt-5 w-full rounded-xl bg-slate-900 dark:bg-white dark:text-slate-900 hover:bg-slate-800 text-white text-[13px] font-semibold py-2.5 transition-colors"
-            >
-              Got it
-            </button>
-          </div>
-        </div>
-      )}
-      <PremiumLockModal
-        isOpen={lockModal.open}
-        onClose={() => setLockModal((p) => ({ ...p, open: false }))}
-        featureName={lockModal.feature}
-        description={lockModal.description}
+      <CloudImportModal
+        isOpen={showCloudModal}
+        onClose={() => setShowCloudModal(false)}
+        onImportFiles={(imported) => addFiles(imported)}
+      />
+      <DownloadAuthModal
+        isOpen={authModalOpen}
+        pendingDownload={pendingDownload}
+        onClose={closeAuthModal}
+        onAuthenticated={resumePendingDownload}
       />
     </section>
   );

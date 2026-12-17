@@ -74,7 +74,7 @@ export default function DevelopersPage() {
             <p className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
               API Reference
             </p>
-            <nav className="space-y-1 mt-1">
+            <nav className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-1 gap-1 mt-1">
               {SECTIONS.map((sec) => {
                 const Icon = sec.icon;
                 const active = activeSection === sec.id;
@@ -98,7 +98,7 @@ export default function DevelopersPage() {
           </aside>
 
           {/* Content Area */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-6 sm:p-8 space-y-8">
+          <div className="min-w-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-5 sm:p-8 space-y-8">
             {activeSection === 'intro' && (
               <section className="space-y-4">
                 <h2 className="font-serif text-2xl font-bold text-slate-900 dark:text-white">

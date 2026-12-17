@@ -10,7 +10,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import PremiumLockModal from './PremiumLockModal';
+import DownloadAuthModal, { useDownloadGate } from './DownloadAuthModal';
+import ProcessingProgressCard from './ProcessingProgressCard';
 import QuotaStatusBar from './QuotaStatusBar';
 import { saveProcessingHistory } from '../services/firestoreHistory';
 import { createZipClient, formatBytes } from '../services/clientProcessor';
@@ -51,8 +52,7 @@ async function readEntryFiles(entry, prefix = '') {
 }
 
 export default function ZipCreatorSection() {
-  const { user, isPro, checkQuota, recordUsage, refreshMembership } = useAuth();
-  const [showLockModal, setShowLockModal] = useState(false);
+  const { user } = useAuth();
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
   const resultUrlRef = useRef(null);
@@ -64,6 +64,13 @@ export default function ZipCreatorSection() {
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
+  const {
+    pendingDownload,
+    authModalOpen,
+    requestDownload,
+    resumePendingDownload,
+    closeAuthModal,
+  } = useDownloadGate(user, setError);
 
   useEffect(() => {
     return () => {
@@ -138,43 +145,10 @@ export default function ZipCreatorSection() {
     setError('');
     setResult(null);
 
-    const runOperationId =
-      typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `zip_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-
-    try {
-      const maxSingleFileBytes = selected.reduce((m, item) => Math.max(m, item.file?.size || 0), 0);
-      await checkQuota({
-        count: 1,
-        maxSingleFileBytes,
-        operationType: 'compression',
-      });
-    } catch (quotaErr) {
-      setCreating(false);
-      setError(quotaErr.message || 'Plan limit reached.');
-      if (!isPro) setShowLockModal(true);
-      return;
-    }
-
     try {
       const res = await createZipClient(selected, archiveName, (pct) => setProgress(pct));
       resultUrlRef.current = res.downloadUrl;
       setResult(res);
-
-      if (user) {
-        await recordUsage({
-          operationId: runOperationId,
-          count: 1,
-          bytes: res.originalSize || 0,
-          maxSingleFileBytes: res.originalSize || 0,
-          operationType: 'compression',
-          isBatch: false,
-        }).catch((recErr) => {
-          setError((prev) => prev || recErr?.message || 'Unable to sync quota with server.');
-          refreshMembership().catch(() => {});
-        });
-      }
 
       if (user?.uid) {
         await saveProcessingHistory(user.uid, {
@@ -359,13 +333,25 @@ export default function ZipCreatorSection() {
                 </button>
               </div>
 
-              {creating && (
-                <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-[#f8572a] to-[#ec4899] transition-all duration-150"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
+              {(creating || result) && (
+                <ProcessingProgressCard
+                  isProcessing={creating}
+                  isCompleted={!creating && Boolean(result)}
+                  operationType="compress"
+                  progress={creating ? progress : 100}
+                  stage={creating ? 'Optimizing' : 'Completed'}
+                  currentFileName={result?.processedName || archiveName}
+                  summary={
+                    result
+                      ? {
+                          totalOriginalSize: result.originalSize,
+                          totalFinalSize: result.finalSize,
+                          spaceSaved: Math.max(0, (result.originalSize || 0) - (result.finalSize || 0)),
+                          percentage: result.percentage || 0,
+                        }
+                      : null
+                  }
+                />
               )}
             </div>
           )}
@@ -384,23 +370,23 @@ export default function ZipCreatorSection() {
                   {result.percentage > 0 ? `(-${result.percentage}% saved)` : ''}
                 </p>
               </div>
-              <a
-                href={result.downloadUrl}
-                download={result.processedName}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold px-3 py-1.5 text-slate-800 dark:text-slate-100"
+              <button
+                type="button"
+                onClick={() => requestDownload(result.downloadUrl, result.processedName)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold px-3 py-1.5 text-slate-800 dark:text-slate-100 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-[#f24e1e]" />
                 <span>Download ZIP</span>
-              </a>
+              </button>
             </div>
           )}
         </div>
       </div>
-      <PremiumLockModal
-        isOpen={showLockModal}
-        onClose={() => setShowLockModal(false)}
-        featureName="Rolling 24-Hour Quota"
-        description={error || 'Upgrade to Lifetime Pro for higher limits and 50-file batches.'}
+      <DownloadAuthModal
+        isOpen={authModalOpen}
+        pendingDownload={pendingDownload}
+        onClose={closeAuthModal}
+        onAuthenticated={resumePendingDownload}
       />
     </section>
   );
