@@ -3,20 +3,74 @@ import crypto from 'crypto';
 
 const router = express.Router();
 
-// Short-lived in-memory OAuth state & token sessions (never persisted to disk or frontend)
-const pendingStates = new Map(); // state -> { provider, redirectUri, createdAt }
-const cloudSessions = new Map(); // sessionId -> { provider, accessToken, accountLabel, expiresAt }
+// Derive a 32-byte server-side key for stateless OAuth state signing & token encryption
+// so OAuth flows work reliably across both local Express and stateless Vercel serverless functions.
+function getServerKey() {
+  const secret =
+    process.env.CLOUD_SESSION_SECRET ||
+    process.env.JWT_SECRET ||
+    process.env.GOOGLE_DRIVE_CLIENT_SECRET ||
+    process.env.DROPBOX_APP_SECRET ||
+    'compressor-local-cloud-oauth-key';
+  return crypto.createHash('sha256').update(String(secret)).digest();
+}
 
 const STATE_TTL_MS = 10 * 60 * 1000;
 const SESSION_TTL_MS = 55 * 60 * 1000;
 
-function cleanupMaps() {
-  const now = Date.now();
-  for (const [k, v] of pendingStates.entries()) {
-    if (now - v.createdAt > STATE_TTL_MS) pendingStates.delete(k);
+function createSignedState(payload) {
+  const data = Buffer.from(
+    JSON.stringify({
+      ...payload,
+      nonce: crypto.randomBytes(12).toString('hex'),
+      exp: Date.now() + STATE_TTL_MS,
+    })
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', getServerKey()).update(data).digest('base64url');
+  return `${data}.${sig}`;
+}
+
+function verifySignedState(token, expectedProvider) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [data, sig] = token.split('.');
+  const expectedSig = crypto.createHmac('sha256', getServerKey()).update(data).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
+    if (!parsed || parsed.provider !== expectedProvider || Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
   }
-  for (const [k, v] of cloudSessions.entries()) {
-    if (now > v.expiresAt) cloudSessions.delete(k);
+}
+
+function sealCloudSession(payload) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getServerKey(), iv);
+  const json = JSON.stringify(payload);
+  const encrypted = Buffer.concat([cipher.update(json, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+}
+
+function unsealCloudSession(token, expectedProvider) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const iv = Buffer.from(parts[0], 'base64url');
+    const tag = Buffer.from(parts[1], 'base64url');
+    const encrypted = Buffer.from(parts[2], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getServerKey(), iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+    const parsed = JSON.parse(decrypted);
+    if (!parsed || parsed.provider !== expectedProvider || Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
   }
 }
 
@@ -76,15 +130,9 @@ function renderPopupCallbackHtml(payload) {
 }
 
 function getSessionFromReq(req, expectedProvider) {
-  cleanupMaps();
   const sessionId = String(req.headers['x-cloud-session'] || '').trim();
   if (!sessionId) return null;
-  const session = cloudSessions.get(sessionId);
-  if (!session || session.provider !== expectedProvider || Date.now() > session.expiresAt) {
-    if (session) cloudSessions.delete(sessionId);
-    return null;
-  }
-  return session;
+  return unsealCloudSession(sessionId, expectedProvider);
 }
 
 router.get('/status', (req, res) => {
@@ -109,7 +157,6 @@ router.get('/status', (req, res) => {
 // ========================
 
 router.get('/google/auth-url', (req, res) => {
-  cleanupMaps();
   const { clientId, redirectUri, missing, configured } = getGoogleConfig(req);
   if (!configured) {
     return res.status(503).json({
@@ -120,8 +167,7 @@ router.get('/google/auth-url', (req, res) => {
     });
   }
 
-  const state = crypto.randomBytes(24).toString('hex');
-  pendingStates.set(state, { provider: 'google', redirectUri, createdAt: Date.now() });
+  const state = createSignedState({ provider: 'google', redirectUri });
 
   const params = new URLSearchParams({
     client_id: clientId,
@@ -138,7 +184,6 @@ router.get('/google/auth-url', (req, res) => {
 });
 
 router.get('/google/callback', async (req, res) => {
-  cleanupMaps();
   const { code, state, error } = req.query;
 
   if (error) {
@@ -151,9 +196,8 @@ router.get('/google/callback', async (req, res) => {
     );
   }
 
-  const pending = pendingStates.get(String(state || ''));
-  pendingStates.delete(String(state || ''));
-  if (!pending || pending.provider !== 'google' || !code) {
+  const pending = verifySignedState(String(state || ''), 'google');
+  if (!pending || !code) {
     return res.status(400).send(
       renderPopupCallbackHtml({
         type: 'COMPRESSOR_CLOUD_AUTH',
@@ -191,12 +235,11 @@ router.get('/google/callback', async (req, res) => {
       throw new Error(tokenData.error_description || 'Failed to exchange Google authorization code.');
     }
 
-    const sessionId = crypto.randomBytes(24).toString('hex');
     const ttlMs = tokenData.expires_in ? Number(tokenData.expires_in) * 1000 : SESSION_TTL_MS;
-    cloudSessions.set(sessionId, {
+    const sessionId = sealCloudSession({
       provider: 'google',
       accessToken: tokenData.access_token,
-      expiresAt: Date.now() + Math.min(ttlMs, SESSION_TTL_MS),
+      exp: Date.now() + Math.min(ttlMs, SESSION_TTL_MS),
     });
 
     return res.send(
@@ -323,7 +366,6 @@ router.get('/google/download/:fileId', async (req, res) => {
 // ========================
 
 router.get('/dropbox/auth-url', (req, res) => {
-  cleanupMaps();
   const { appKey, redirectUri, missing, configured } = getDropboxConfig(req);
   if (!configured) {
     return res.status(503).json({
@@ -334,8 +376,7 @@ router.get('/dropbox/auth-url', (req, res) => {
     });
   }
 
-  const state = crypto.randomBytes(24).toString('hex');
-  pendingStates.set(state, { provider: 'dropbox', redirectUri, createdAt: Date.now() });
+  const state = createSignedState({ provider: 'dropbox', redirectUri });
 
   const params = new URLSearchParams({
     client_id: appKey,
@@ -350,7 +391,6 @@ router.get('/dropbox/auth-url', (req, res) => {
 });
 
 router.get('/dropbox/callback', async (req, res) => {
-  cleanupMaps();
   const { code, state, error, error_description: errDesc } = req.query;
 
   if (error) {
@@ -366,9 +406,8 @@ router.get('/dropbox/callback', async (req, res) => {
     );
   }
 
-  const pending = pendingStates.get(String(state || ''));
-  pendingStates.delete(String(state || ''));
-  if (!pending || pending.provider !== 'dropbox' || !code) {
+  const pending = verifySignedState(String(state || ''), 'dropbox');
+  if (!pending || !code) {
     return res.status(400).send(
       renderPopupCallbackHtml({
         type: 'COMPRESSOR_CLOUD_AUTH',
@@ -406,12 +445,11 @@ router.get('/dropbox/callback', async (req, res) => {
       throw new Error(tokenData.error_description || 'Failed to exchange Dropbox authorization code.');
     }
 
-    const sessionId = crypto.randomBytes(24).toString('hex');
     const ttlMs = tokenData.expires_in ? Number(tokenData.expires_in) * 1000 : SESSION_TTL_MS;
-    cloudSessions.set(sessionId, {
+    const sessionId = sealCloudSession({
       provider: 'dropbox',
       accessToken: tokenData.access_token,
-      expiresAt: Date.now() + Math.min(ttlMs, SESSION_TTL_MS),
+      exp: Date.now() + Math.min(ttlMs, SESSION_TTL_MS),
     });
 
     return res.send(
