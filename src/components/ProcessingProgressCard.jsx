@@ -234,6 +234,11 @@ export default function ProcessingProgressCard({
                   <div className="flex items-center gap-1.5 min-w-0">
                     <FileText className="w-3 h-3 text-slate-400 shrink-0" />
                     <span className="truncate text-slate-700 dark:text-slate-200">{item.name}</span>
+                    {item.targetBytes ? (
+                      <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-orange-100/80 dark:bg-orange-950/40 text-[#F4511E]">
+                        Target {formatBytes(item.targetBytes)}
+                      </span>
+                    ) : null}
                   </div>
                   <span
                     className={`shrink-0 font-semibold ${

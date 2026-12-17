@@ -134,22 +134,30 @@ export async function processImageClient(file, options = {}) {
   if (!targetBytes) {
     const quality = getEffectiveQuality(options);
     blob = await encodeCanvas(width, height, quality);
+  } else if (targetBytes >= file.size && !options.isConversion && (requested === 'original' || targetExt === file.name.split('.').pop()?.toLowerCase())) {
+    // Target is already larger than or equal to the original file; apply standard optimization without inflating
+    const quality = getEffectiveQuality(options);
+    const candidate = await encodeCanvas(width, height, quality);
+    blob = candidate.size <= file.size ? candidate : file;
+    if (candidate.size > file.size) {
+      notice = `Original file (${formatBytes(file.size)}) is already smaller than your ${formatBytes(targetBytes)} target; kept original.`;
+    }
   } else if (isLossy) {
     // Binary search quality at full/requested dimensions first to preserve maximum visual quality
-    let low = 0.08;
+    let low = 0.04;
     let high = 0.96;
     let bestUnder = null;
     let smallestBlob = null;
 
-    for (let iter = 0; iter < 7; iter++) {
+    for (let iter = 0; iter < 9; iter++) {
       const mid = Number(((low + high) / 2).toFixed(3));
       const candidate = await encodeCanvas(width, height, mid);
       if (!smallestBlob || candidate.size < smallestBlob.size) smallestBlob = candidate;
       if (candidate.size <= targetBytes) {
-        bestUnder = candidate;
-        low = mid + 0.02;
+        if (!bestUnder || candidate.size > bestUnder.size) bestUnder = candidate;
+        low = mid + 0.015;
       } else {
-        high = mid - 0.02;
+        high = mid - 0.015;
       }
       if (low > high) break;
     }
@@ -158,22 +166,22 @@ export async function processImageClient(file, options = {}) {
       blob = bestUnder;
     } else {
       // Progressive downscaling if quality alone cannot reach targetBytes
-      const scaleFactors = [0.8, 0.65, 0.5, 0.35];
+      const scaleFactors = [0.85, 0.72, 0.58, 0.45, 0.32, 0.22, 0.14];
       for (const factor of scaleFactors) {
-        const sw = Math.max(64, Math.round(width * factor));
-        const sh = Math.max(64, Math.round(height * factor));
-        let sLow = 0.1;
-        let sHigh = 0.85;
+        const sw = Math.max(48, Math.round(width * factor));
+        const sh = Math.max(48, Math.round(height * factor));
+        let sLow = 0.05;
+        let sHigh = 0.88;
         let sBest = null;
-        for (let iter = 0; iter < 5; iter++) {
+        for (let iter = 0; iter < 6; iter++) {
           const mid = Number(((sLow + sHigh) / 2).toFixed(3));
           const candidate = await encodeCanvas(sw, sh, mid);
           if (!smallestBlob || candidate.size < smallestBlob.size) smallestBlob = candidate;
           if (candidate.size <= targetBytes) {
-            sBest = candidate;
-            sLow = mid + 0.03;
+            if (!sBest || candidate.size > sBest.size) sBest = candidate;
+            sLow = mid + 0.02;
           } else {
-            sHigh = mid - 0.03;
+            sHigh = mid - 0.02;
           }
           if (sLow > sHigh) break;
         }
@@ -184,23 +192,23 @@ export async function processImageClient(file, options = {}) {
       }
       blob = bestUnder || smallestBlob;
       if (blob.size > targetBytes) {
-        notice = `Target size (${formatBytes(targetBytes)}) is smaller than ${targetExt.toUpperCase()} can reasonably achieve here; produced ${formatBytes(blob.size)}.`;
+        notice = `Target size (${formatBytes(targetBytes)}) could not be reached for ${targetExt.toUpperCase()}; closest valid output is ${formatBytes(blob.size)}.`;
       }
     }
   } else {
     // Lossless PNG ignores quality; downscale dimensions progressively to approach targetBytes
     blob = await encodeCanvas(width, height, undefined);
     if (blob.size > targetBytes) {
-      const scaleFactors = [0.8, 0.65, 0.5, 0.35];
+      const scaleFactors = [0.85, 0.7, 0.55, 0.42, 0.3, 0.2, 0.12];
       for (const factor of scaleFactors) {
-        const sw = Math.max(64, Math.round(width * factor));
-        const sh = Math.max(64, Math.round(height * factor));
+        const sw = Math.max(48, Math.round(width * factor));
+        const sh = Math.max(48, Math.round(height * factor));
         const candidate = await encodeCanvas(sw, sh, undefined);
         if (candidate.size < blob.size) blob = candidate;
         if (blob.size <= targetBytes) break;
       }
       if (blob.size > targetBytes) {
-        notice = `PNG is lossless and reached ${formatBytes(blob.size)} (target ${formatBytes(targetBytes)}). Switch Output Format to WebP or JPEG for smaller target sizes.`;
+        notice = `PNG is lossless and reached ${formatBytes(blob.size)} (target ${formatBytes(targetBytes)}). Convert to WebP or JPEG for smaller target sizes.`;
       }
     }
   }
@@ -221,6 +229,8 @@ export async function processImageClient(file, options = {}) {
     mimeType: blob.type,
     blob,
     downloadUrl: URL.createObjectURL(blob),
+    targetBytes: targetBytes || null,
+    targetMet: targetBytes ? blob.size <= targetBytes : null,
     notice,
     ...stats,
   };
@@ -255,20 +265,85 @@ export async function compressPdfClient(file, options = {}) {
     addDefaultPage: false,
   });
 
-  const blob = new Blob([compressedBytes], { type: 'application/pdf' });
-  const stats = computeStats(file.size, blob.size);
+  let blob = new Blob([compressedBytes], { type: 'application/pdf' });
   const baseName = file.name.replace(/\.pdf$/i, '');
 
   const targetBytes =
     options.targetBytes && Number(options.targetBytes) > 0 ? Number(options.targetBytes) : null;
 
-  let notice =
-    stats.percentage <= 1
-      ? 'This PDF is already well-optimized; searchable text and structure were preserved.'
-      : null;
+  let notice = null;
+
+  // If a target size is set and lossless stream optimization is still too large,
+  // attempt progressive page-image optimization via pdfjs-dist + pdf-lib.
+  if (targetBytes && blob.size > targetBytes) {
+    try {
+      const pdfjsLib = await import('pdfjs-dist');
+      const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+      pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+
+      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(bytes.slice(0)) });
+      const srcPdf = await loadingTask.promise;
+      const attempts = [
+        { scale: 1.4, quality: 0.72 },
+        { scale: 1.1, quality: 0.55 },
+        { scale: 0.85, quality: 0.4 },
+        { scale: 0.65, quality: 0.3 },
+      ];
+
+      let bestBlob = blob;
+      for (const attempt of attempts) {
+        const outDoc = await PDFDocument.create();
+        for (let p = 1; p <= srcPdf.numPages; p++) {
+          const page = await srcPdf.getPage(p);
+          const viewport = page.getViewport({ scale: attempt.scale });
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(viewport.width));
+          canvas.height = Math.max(1, Math.round(viewport.height));
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport }).promise;
+
+          const jpgBlob = await new Promise((resolve) =>
+            canvas.toBlob(resolve, 'image/jpeg', attempt.quality)
+          );
+          canvas.width = 0;
+          canvas.height = 0;
+          if (!jpgBlob) continue;
+
+          const jpgBytes = await jpgBlob.arrayBuffer();
+          const embedded = await outDoc.embedJpg(jpgBytes);
+          const outPage = outDoc.addPage([viewport.width, viewport.height]);
+          outPage.drawImage(embedded, {
+            x: 0,
+            y: 0,
+            width: viewport.width,
+            height: viewport.height,
+          });
+        }
+
+        const outBytes = await outDoc.save({ useObjectStreams: true, addDefaultPage: false });
+        const candidateBlob = new Blob([outBytes], { type: 'application/pdf' });
+        if (candidateBlob.size < bestBlob.size) {
+          bestBlob = candidateBlob;
+        }
+        if (bestBlob.size <= targetBytes) {
+          break;
+        }
+      }
+      await srcPdf.destroy();
+      blob = bestBlob;
+    } catch {
+      // Keep lossless stream-optimized PDF if raster optimization fails
+    }
+  }
+
+  const stats = computeStats(file.size, blob.size);
 
   if (targetBytes && blob.size > targetBytes) {
-    notice = `PDF streams optimized to ${formatBytes(blob.size)}. Client-side PDF optimization preserves embedded media and cannot always hit ${formatBytes(targetBytes)}.`;
+    notice = `PDF optimized to ${formatBytes(blob.size)}, which is the closest valid output for the ${formatBytes(targetBytes)} target.`;
+  } else if (!targetBytes && stats.percentage <= 1) {
+    notice = 'This PDF is already well-optimized; searchable text and structure were preserved.';
   }
 
   return {
@@ -278,6 +353,8 @@ export async function compressPdfClient(file, options = {}) {
     mimeType: 'application/pdf',
     blob,
     downloadUrl: URL.createObjectURL(blob),
+    targetBytes: targetBytes || null,
+    targetMet: targetBytes ? blob.size <= targetBytes : null,
     notice,
     ...stats,
   };

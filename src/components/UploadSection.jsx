@@ -76,6 +76,7 @@ export default function UploadSection({
   const [operation, setOperation] = useState(initialOperation);
   const [targetFormat, setTargetFormat] = useState(initialTargetFormat);
   const [bundleZip, setBundleZip] = useState(false);
+  const [targetMode, setTargetMode] = useState('individual'); // 'individual' | 'batch'
   const [targetSizeValue, setTargetSizeValue] = useState('');
   const [targetSizeUnit, setTargetSizeUnit] = useState('MB');
 
@@ -156,6 +157,8 @@ export default function UploadSection({
         ext,
         size: file.size,
         previewUrl,
+        targetValue: '',
+        targetUnit: 'MB',
       });
     }
 
@@ -192,6 +195,24 @@ export default function UploadSection({
       return prev.filter((f) => f.id !== id);
     });
     setErrorMsg('');
+  };
+
+  const updateFileTarget = (id, patch) => {
+    setSelectedFiles((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
+    );
+  };
+
+  const resolveFileTargetBytes = (entry, allFiles) => {
+    if (operation !== 'compress' || bundleZip) return null;
+    if (allFiles.length <= 1 || targetMode === 'individual') {
+      return computeTargetBytes(entry.targetValue, entry.targetUnit);
+    }
+    const totalBatchBytes = computeTargetBytes(targetSizeValue, targetSizeUnit);
+    if (!totalBatchBytes) return null;
+    const totalOriginal = allFiles.reduce((sum, f) => sum + (f.size || 0), 0);
+    if (totalOriginal <= 0) return null;
+    return Math.max(16 * 1024, Math.floor(((entry.size || 0) / totalOriginal) * totalBatchBytes));
   };
 
   const clearQueue = () => {
@@ -253,7 +274,13 @@ export default function UploadSection({
     setProgressStage('Preparing File');
     setCurrentFileName(selectedFiles[0]?.name || '');
     setBatchInfo({ current: 1, total: selectedFiles.length });
-    setFileStatuses(selectedFiles.map((f) => ({ name: f.name, status: 'pending' })));
+    setFileStatuses(
+      selectedFiles.map((f) => ({
+        name: f.name,
+        status: 'pending',
+        targetBytes: resolveFileTargetBytes(f, selectedFiles),
+      }))
+    );
     setErrorMsg('');
     setResults([]);
     setZipAllUrl(null);
@@ -286,7 +313,7 @@ export default function UploadSection({
             try {
               let res;
               setProgressStage('Optimizing');
-              const targetBytes = computeTargetBytes(targetSizeValue, targetSizeUnit);
+              const targetBytes = resolveFileTargetBytes(entry, selectedFiles);
               if (IMAGE_EXTS.has(entry.ext)) {
                 res = await processImageClient(entry.file, {
                   ...settings,
@@ -300,6 +327,13 @@ export default function UploadSection({
                 res = await createZipClient([entry.file], `${entry.name}.zip`, (pct) => {
                   if (selectedFiles.length === 1) setProgress(pct);
                 });
+                if (targetBytes) {
+                  res.targetBytes = targetBytes;
+                  res.targetMet = res.blob.size <= targetBytes;
+                  if (res.blob.size > targetBytes) {
+                    res.notice = `ZIP archive compression is lossless and best-effort (${formatBytes(res.blob.size)}); exact target sizes (${formatBytes(targetBytes)}) are not guaranteed for this format.`;
+                  }
+                }
               }
               resultUrlsRef.current.push(res.downloadUrl);
               processedFiles.push(res);
@@ -689,47 +723,75 @@ export default function UploadSection({
 
           {selectedFiles.length > 0 && (
             <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 px-1 space-y-3">
-              <ul className="space-y-2 max-h-[190px] overflow-y-auto pr-1">
-                {selectedFiles.map((entry) => (
-                  <li
-                    key={entry.id}
-                    className="flex items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-lg px-3 py-2"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {entry.previewUrl ? (
-                        <img
-                          src={entry.previewUrl}
-                          alt={entry.name}
-                          className="w-9 h-9 rounded-md object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-9 h-9 rounded-md bg-slate-200/70 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                          <FileText className="w-4 h-4 text-slate-500" />
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <p className="text-[12.5px] font-semibold text-slate-800 dark:text-slate-100 truncate">
-                          {entry.name}
-                        </p>
-                        <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
-                          <span className="font-bold text-[10px] px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                            {entry.ext}
-                          </span>
-                          <span>{formatBytes(entry.size)}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => removeSelected(entry.id)}
-                      aria-label={`Remove ${entry.name}`}
-                      className="p-1.5 text-slate-400 hover:text-red-500 rounded-md transition-colors"
+              <ul className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                {selectedFiles.map((entry) => {
+                  const allocatedBytes =
+                    selectedFiles.length > 1 && targetMode === 'batch' && operation === 'compress' && !bundleZip
+                      ? resolveFileTargetBytes(entry, selectedFiles)
+                      : null;
+                  return (
+                    <li
+                      key={entry.id}
+                      className="bg-slate-50/80 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-xl px-3 py-2.5 space-y-2"
                     >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </li>
-                ))}
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {entry.previewUrl ? (
+                            <img
+                              src={entry.previewUrl}
+                              alt={entry.name}
+                              className="w-9 h-9 rounded-md object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded-md bg-slate-200/70 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                              <FileText className="w-4 h-4 text-slate-500" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-[12.5px] font-semibold text-slate-800 dark:text-slate-100 truncate">
+                              {entry.name}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+                              <span className="font-bold text-[10px] px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                {entry.ext}
+                              </span>
+                              <span>Original: {formatBytes(entry.size)}</span>
+                              {allocatedBytes && (
+                                <span className="font-semibold text-[#F4511E]">
+                                  • Batch Budget: ~{formatBytes(allocatedBytes)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => removeSelected(entry.id)}
+                          aria-label={`Remove ${entry.name}`}
+                          className="p-1.5 text-slate-400 hover:text-red-500 rounded-md transition-colors shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      {operation === 'compress' &&
+                        !bundleZip &&
+                        (selectedFiles.length === 1 || targetMode === 'individual') && (
+                          <TargetSizeControl
+                            compact
+                            title="Target Size (Optional)"
+                            targetValue={entry.targetValue ?? ''}
+                            targetUnit={entry.targetUnit ?? 'MB'}
+                            onChangeValue={(val) => updateFileTarget(entry.id, { targetValue: val })}
+                            onChangeUnit={(unit) => updateFileTarget(entry.id, { targetUnit: unit })}
+                            originalSize={entry.size}
+                            disabled={processing}
+                          />
+                        )}
+                    </li>
+                  );
+                })}
               </ul>
 
               <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 dark:bg-slate-900 rounded-xl p-3 border border-slate-200/80 dark:border-slate-800">
@@ -826,15 +888,53 @@ export default function UploadSection({
                 )}
               </div>
 
-              {operation === 'compress' && (
-                <TargetSizeControl
-                  targetValue={targetSizeValue}
-                  targetUnit={targetSizeUnit}
-                  onChangeValue={setTargetSizeValue}
-                  onChangeUnit={setTargetSizeUnit}
-                  originalSize={selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0)}
-                  disabled={processing}
-                />
+              {operation === 'compress' && selectedFiles.length > 1 && !bundleZip && (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 dark:bg-slate-900 rounded-xl p-2.5 border border-slate-200/80 dark:border-slate-800">
+                    <span className="text-[11.5px] font-bold text-slate-700 dark:text-slate-200">
+                      Batch Target Mode
+                    </span>
+                    <div className="inline-flex rounded-lg bg-white dark:bg-slate-800 p-0.5 border border-slate-200 dark:border-slate-700">
+                      <button
+                        type="button"
+                        disabled={processing}
+                        onClick={() => setTargetMode('individual')}
+                        className={`px-3 py-1 rounded-md text-[11.5px] font-semibold transition-all cursor-pointer ${
+                          targetMode === 'individual'
+                            ? 'bg-gradient-to-r from-[#FF6D00] to-[#F4511E] text-white shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Individual File Target
+                      </button>
+                      <button
+                        type="button"
+                        disabled={processing}
+                        onClick={() => setTargetMode('batch')}
+                        className={`px-3 py-1 rounded-md text-[11.5px] font-semibold transition-all cursor-pointer ${
+                          targetMode === 'batch'
+                            ? 'bg-gradient-to-r from-[#FF6D00] to-[#F4511E] text-white shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Total Batch Target
+                      </button>
+                    </div>
+                  </div>
+
+                  {targetMode === 'batch' && (
+                    <TargetSizeControl
+                      title="Total Batch Target Size (Optional)"
+                      subtitle="Distributes size budget proportionally across all selected files"
+                      targetValue={targetSizeValue}
+                      targetUnit={targetSizeUnit}
+                      onChangeValue={setTargetSizeValue}
+                      onChangeUnit={setTargetSizeUnit}
+                      originalSize={selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0)}
+                      disabled={processing}
+                    />
+                  )}
+                </div>
               )}
 
               {(processing || processStatus === 'completed') && (
@@ -942,6 +1042,16 @@ export default function UploadSection({
                             <span className="bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold px-1.5 py-0.5 rounded text-[10px]">
                               {res.outputFormat}
                             </span>
+                            {res.targetBytes && res.targetMet === true && (
+                              <span className="bg-emerald-100 text-emerald-700 font-semibold px-1.5 py-0.5 rounded text-[10px]">
+                                Target Met ({formatBytes(res.targetBytes)})
+                              </span>
+                            )}
+                            {res.targetBytes && res.targetMet === false && (
+                              <span className="bg-amber-100 text-amber-800 font-semibold px-1.5 py-0.5 rounded text-[10px]">
+                                Target {formatBytes(res.targetBytes)} • Closest: {formatBytes(res.finalSize)}
+                              </span>
+                            )}
                             {res.cloudStatus === 'uploading' && (
                               <span className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 font-semibold px-1.5 py-0.5 rounded text-[10px]">
                                 <Loader2 className="w-2.5 h-2.5 animate-spin" />
