@@ -346,22 +346,61 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const withTimeout = (promise, ms = 15000, message = 'Operation timed out. Please try again.') => {
+    let timerId = null;
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timerId = setTimeout(() => reject(new Error(message)), ms);
+      }),
+    ]).finally(() => {
+      if (timerId) clearTimeout(timerId);
+    });
+  };
+
   const updateProfile = async ({ name, newPassword, preferences }) => {
     requireConfigured();
     if (!auth.currentUser) throw new Error('Not authenticated.');
+    const trimmedName = name?.trim();
     try {
-      if (name && name.trim().length >= 2) {
-        await firebaseUpdateProfile(auth.currentUser, { displayName: name.trim() });
-        await updateUserPreferences(auth.currentUser.uid, { name: name.trim() });
+      if (trimmedName && trimmedName.length >= 2) {
+        await withTimeout(
+          firebaseUpdateProfile(auth.currentUser, { displayName: trimmedName }),
+          15000,
+          'Updating profile name timed out. Please try again.'
+        );
+      }
+
+      const firestoreUpdates = {};
+      if (trimmedName && trimmedName.length >= 2) {
+        firestoreUpdates.name = trimmedName;
       }
       if (preferences) {
-        await updateUserPreferences(auth.currentUser.uid, { preferences });
+        firestoreUpdates.preferences = preferences;
       }
+      if (Object.keys(firestoreUpdates).length > 0) {
+        await updateUserPreferences(auth.currentUser.uid, firestoreUpdates);
+      }
+
       if (newPassword) {
-        await updatePassword(auth.currentUser, newPassword);
+        await withTimeout(
+          updatePassword(auth.currentUser, newPassword),
+          15000,
+          'Updating password timed out. Please try again.'
+        );
       }
+
       setUser((prev) =>
-        prev ? { ...prev, name: name?.trim() || prev.name } : prev
+        prev ? { ...prev, name: trimmedName || prev.name } : prev
+      );
+      setUserProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...(trimmedName ? { name: trimmedName } : {}),
+              ...(preferences ? { preferences: { ...(prev.preferences || {}), ...preferences } } : {}),
+            }
+          : prev
       );
     } catch (err) {
       throw new Error(mapFirebaseError(err));

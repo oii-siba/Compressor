@@ -82,7 +82,21 @@ export async function ensureUserDocument(user, extra = {}) {
 export async function updateUserPreferences(uid, updates) {
   if (!isFirebaseConfigured || !db || !uid) return;
   const userRef = doc(db, 'users', uid);
-  await setDoc(userRef, updates, { merge: true });
+  const timeoutMs = 12000;
+  let timerId = null;
+  try {
+    await Promise.race([
+      setDoc(userRef, updates, { merge: true }),
+      new Promise((_, reject) => {
+        timerId = setTimeout(
+          () => reject(new Error('Saving settings timed out. Please check your connection and try again.')),
+          timeoutMs
+        );
+      }),
+    ]);
+  } finally {
+    if (timerId) clearTimeout(timerId);
+  }
   const prev = getCachedUserProfile(uid) || {};
   setCachedUserProfile(uid, { ...prev, ...updates });
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Settings,
   User,
@@ -7,6 +7,7 @@ import {
   FileOutput,
   Lock,
   CheckCircle2,
+  AlertCircle,
   Loader2,
   Sun,
   Moon,
@@ -26,13 +27,43 @@ export default function SettingsPage() {
   const [savingAccount, setSavingAccount] = useState(false);
   const [accountMsg, setAccountMsg] = useState('');
   const [accountErr, setAccountErr] = useState('');
+  const [toastState, setToastState] = useState('hidden'); // 'hidden' | 'visible' | 'fading'
+
+  const isMountedRef = useRef(true);
+  const savingInFlightRef = useRef(false);
+  const toastTimerRef = useRef(null);
+  const toastFadeTimerRef = useRef(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (toastFadeTimerRef.current) clearTimeout(toastFadeTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (user?.name) setName(user.name);
   }, [user?.name]);
 
+  const showSuccessToast = () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    if (toastFadeTimerRef.current) clearTimeout(toastFadeTimerRef.current);
+    setToastState('visible');
+    toastTimerRef.current = setTimeout(() => {
+      if (!isMountedRef.current) return;
+      setToastState('fading');
+      toastFadeTimerRef.current = setTimeout(() => {
+        if (isMountedRef.current) setToastState('hidden');
+      }, 300);
+    }, 3500);
+  };
+
   const handleSaveProfileAndSecurity = async (e) => {
-    e.preventDefault();
+    e?.preventDefault?.();
+    if (savingInFlightRef.current || savingAccount) return;
+
     setAccountMsg('');
     setAccountErr('');
 
@@ -49,24 +80,27 @@ export default function SettingsPage() {
       return;
     }
 
+    savingInFlightRef.current = true;
     setSavingAccount(true);
     try {
       await updateProfile({
         name: name.trim(),
         ...(newPassword ? { newPassword } : {}),
-        preferences: {
-          theme: settings.theme,
-          defaultOutputFormat: settings.defaultOutputFormat,
-          quality: settings.quality,
-        },
+        preferences: { ...settings },
       });
+      if (!isMountedRef.current) return;
       setNewPassword('');
       setConfirmPassword('');
-      setAccountMsg('Account, profile, and security settings saved.');
+      setAccountMsg('Settings Saved Successfully');
+      showSuccessToast();
     } catch (err) {
-      setAccountErr(err.message || 'Could not update settings.');
+      if (!isMountedRef.current) return;
+      setAccountErr(err?.message || 'Could not update settings. Please try again.');
     } finally {
-      setSavingAccount(false);
+      savingInFlightRef.current = false;
+      if (isMountedRef.current) {
+        setSavingAccount(false);
+      }
     }
   };
 
@@ -100,8 +134,23 @@ export default function SettingsPage() {
             </div>
           )}
           {accountErr && (
-            <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-medium text-red-600">
-              {accountErr}
+            <div className="rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 px-4 py-3 text-xs text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Failed to Save Settings</p>
+                  <p className="mt-0.5 text-red-600 dark:text-red-300/90">{accountErr}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSaveProfileAndSecurity()}
+                disabled={savingAccount}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-red-950/60 px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-200 hover:bg-red-50 disabled:opacity-60"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Retry</span>
+              </button>
             </div>
           )}
 
@@ -403,14 +452,31 @@ export default function SettingsPage() {
             <button
               type="submit"
               disabled={savingAccount}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-b from-[#ff5d2b] to-[#eb4417] text-white text-sm font-semibold px-6 py-2.5 shadow-sm disabled:opacity-60"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#ff5d2b] to-[#eb4417] text-white text-sm font-semibold px-6 py-2.5 shadow-sm hover:brightness-105 transition disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {savingAccount && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>Save All Settings</span>
+              <span>{savingAccount ? 'Saving...' : 'Save All Settings'}</span>
             </button>
           </div>
         </form>
       </div>
+
+      {toastState !== 'hidden' && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 px-4 py-3 shadow-lg transition-all duration-300 ${
+            toastState === 'visible'
+              ? 'opacity-100 translate-y-0'
+              : 'opacity-0 translate-y-2 pointer-events-none'
+          }`}
+        >
+          <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+          <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+            Settings Saved Successfully
+          </span>
+        </div>
+      )}
     </PageShell>
   );
 }
