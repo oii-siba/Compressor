@@ -175,18 +175,35 @@ export async function compressVideoLocally(file, options = {}, onProgress) {
       args.push('-r', fps);
     }
 
+    const targetBytes =
+      options.targetBytes && Number(options.targetBytes) > 0 ? Number(options.targetBytes) : null;
+    const durationSec =
+      options.durationSeconds && Number(options.durationSeconds) > 0
+        ? Number(options.durationSeconds)
+        : null;
+
+    let targetVideoKbps = null;
+    if (targetBytes && durationSec) {
+      const audioKbps = parseInt(audioBitrate, 10) || 128;
+      const totalKbps = Math.floor((targetBytes * 8) / durationSec / 1000);
+      targetVideoKbps = Math.max(100, totalKbps - audioKbps);
+    }
+
     if (outExt === 'webm') {
       args.push(
         '-c:v', 'libvpx',
-        '-crf', String(crf),
-        '-b:v', '0',
+        ...(targetVideoKbps
+          ? ['-b:v', `${targetVideoKbps}k`, '-maxrate', `${Math.round(targetVideoKbps * 1.25)}k`, '-bufsize', `${targetVideoKbps * 2}k`]
+          : ['-crf', String(crf), '-b:v', '0']),
         '-c:a', 'libvorbis',
         '-b:a', audioBitrate
       );
     } else {
       args.push(
         '-c:v', 'libx264',
-        '-crf', String(crf),
+        ...(targetVideoKbps
+          ? ['-b:v', `${targetVideoKbps}k`, '-maxrate', `${Math.round(targetVideoKbps * 1.2)}k`, '-bufsize', `${targetVideoKbps * 2}k`]
+          : ['-crf', String(crf)]),
         '-preset', 'veryfast',
         '-pix_fmt', 'yuv420p',
         '-movflags', '+faststart',

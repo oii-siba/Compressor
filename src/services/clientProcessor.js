@@ -98,29 +98,112 @@ export async function processImageClient(file, options = {}) {
     mimeType = 'image/avif';
   }
 
-  // Fill white background only for JPEG (no alpha channel); preserve transparency for PNG/WebP/AVIF
-  if (mimeType === 'image/jpeg') {
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, width, height);
-  }
-  ctx.drawImage(img, 0, 0, width, height);
+  const targetBytes = options.targetBytes && Number(options.targetBytes) > 0 ? Number(options.targetBytes) : null;
+  const isLossy = mimeType === 'image/jpeg' || mimeType === 'image/webp' || mimeType === 'image/avif';
 
-  const quality = getEffectiveQuality(options);
+  const encodeCanvas = (w, h, q) =>
+    new Promise((resolve, reject) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const cctx = c.getContext('2d');
+      if (mimeType === 'image/jpeg') {
+        cctx.fillStyle = '#ffffff';
+        cctx.fillRect(0, 0, w, h);
+      }
+      cctx.drawImage(img, 0, 0, w, h);
+      c.toBlob(
+        (b) => {
+          c.width = 0;
+          c.height = 0;
+          if (!b) reject(new Error(`Failed to encode ${file.name} as ${targetExt.toUpperCase()}.`));
+          else resolve(b);
+        },
+        mimeType,
+        q
+      );
+    });
 
-  const blob = await new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (b) => {
-        if (!b) reject(new Error(`Failed to encode ${file.name} as ${targetExt.toUpperCase()}.`));
-        else resolve(b);
-      },
-      mimeType,
-      quality
-    );
-  });
-
-  // Free canvas buffer immediately
+  // Free initial scratch canvas
   canvas.width = 0;
   canvas.height = 0;
+
+  let blob;
+  let notice = null;
+
+  if (!targetBytes) {
+    const quality = getEffectiveQuality(options);
+    blob = await encodeCanvas(width, height, quality);
+  } else if (isLossy) {
+    // Binary search quality at full/requested dimensions first to preserve maximum visual quality
+    let low = 0.08;
+    let high = 0.96;
+    let bestUnder = null;
+    let smallestBlob = null;
+
+    for (let iter = 0; iter < 7; iter++) {
+      const mid = Number(((low + high) / 2).toFixed(3));
+      const candidate = await encodeCanvas(width, height, mid);
+      if (!smallestBlob || candidate.size < smallestBlob.size) smallestBlob = candidate;
+      if (candidate.size <= targetBytes) {
+        bestUnder = candidate;
+        low = mid + 0.02;
+      } else {
+        high = mid - 0.02;
+      }
+      if (low > high) break;
+    }
+
+    if (bestUnder) {
+      blob = bestUnder;
+    } else {
+      // Progressive downscaling if quality alone cannot reach targetBytes
+      const scaleFactors = [0.8, 0.65, 0.5, 0.35];
+      for (const factor of scaleFactors) {
+        const sw = Math.max(64, Math.round(width * factor));
+        const sh = Math.max(64, Math.round(height * factor));
+        let sLow = 0.1;
+        let sHigh = 0.85;
+        let sBest = null;
+        for (let iter = 0; iter < 5; iter++) {
+          const mid = Number(((sLow + sHigh) / 2).toFixed(3));
+          const candidate = await encodeCanvas(sw, sh, mid);
+          if (!smallestBlob || candidate.size < smallestBlob.size) smallestBlob = candidate;
+          if (candidate.size <= targetBytes) {
+            sBest = candidate;
+            sLow = mid + 0.03;
+          } else {
+            sHigh = mid - 0.03;
+          }
+          if (sLow > sHigh) break;
+        }
+        if (sBest) {
+          bestUnder = sBest;
+          break;
+        }
+      }
+      blob = bestUnder || smallestBlob;
+      if (blob.size > targetBytes) {
+        notice = `Target size (${formatBytes(targetBytes)}) is smaller than ${targetExt.toUpperCase()} can reasonably achieve here; produced ${formatBytes(blob.size)}.`;
+      }
+    }
+  } else {
+    // Lossless PNG ignores quality; downscale dimensions progressively to approach targetBytes
+    blob = await encodeCanvas(width, height, undefined);
+    if (blob.size > targetBytes) {
+      const scaleFactors = [0.8, 0.65, 0.5, 0.35];
+      for (const factor of scaleFactors) {
+        const sw = Math.max(64, Math.round(width * factor));
+        const sh = Math.max(64, Math.round(height * factor));
+        const candidate = await encodeCanvas(sw, sh, undefined);
+        if (candidate.size < blob.size) blob = candidate;
+        if (blob.size <= targetBytes) break;
+      }
+      if (blob.size > targetBytes) {
+        notice = `PNG is lossless and reached ${formatBytes(blob.size)} (target ${formatBytes(targetBytes)}). Switch Output Format to WebP or JPEG for smaller target sizes.`;
+      }
+    }
+  }
 
   if (requested !== 'original' && blob.type !== mimeType) {
     throw new Error(`Browser could not encode ${targetExt.toUpperCase()} (got ${blob.type}).`);
@@ -138,6 +221,7 @@ export async function processImageClient(file, options = {}) {
     mimeType: blob.type,
     blob,
     downloadUrl: URL.createObjectURL(blob),
+    notice,
     ...stats,
   };
 }
@@ -175,10 +259,17 @@ export async function compressPdfClient(file, options = {}) {
   const stats = computeStats(file.size, blob.size);
   const baseName = file.name.replace(/\.pdf$/i, '');
 
-  const notice =
+  const targetBytes =
+    options.targetBytes && Number(options.targetBytes) > 0 ? Number(options.targetBytes) : null;
+
+  let notice =
     stats.percentage <= 1
       ? 'This PDF is already well-optimized; searchable text and structure were preserved.'
       : null;
+
+  if (targetBytes && blob.size > targetBytes) {
+    notice = `PDF streams optimized to ${formatBytes(blob.size)}. Client-side PDF optimization preserves embedded media and cannot always hit ${formatBytes(targetBytes)}.`;
+  }
 
   return {
     originalName: file.name,

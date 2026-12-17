@@ -22,6 +22,7 @@ import { useSettings } from '../context/SettingsContext';
 import DownloadAuthModal, { useDownloadGate } from './DownloadAuthModal';
 import CloudImportModal from './CloudImportModal';
 import ProcessingProgressCard from './ProcessingProgressCard';
+import TargetSizeControl, { computeTargetBytes } from './TargetSizeControl';
 import QuotaStatusBar from './QuotaStatusBar';
 import { apiRequest } from '../services/api';
 import { saveProcessingHistory } from '../services/firestoreHistory';
@@ -74,6 +75,8 @@ export default function UploadSection({
   const [operation, setOperation] = useState(initialOperation);
   const [targetFormat, setTargetFormat] = useState(initialTargetFormat);
   const [bundleZip, setBundleZip] = useState(false);
+  const [targetSizeValue, setTargetSizeValue] = useState('');
+  const [targetSizeUnit, setTargetSizeUnit] = useState('MB');
 
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState(null);
@@ -250,14 +253,16 @@ export default function UploadSection({
             try {
               let res;
               setProgressStage('Optimizing');
+              const targetBytes = computeTargetBytes(targetSizeValue, targetSizeUnit);
               if (IMAGE_EXTS.has(entry.ext)) {
                 res = await processImageClient(entry.file, {
                   ...settings,
                   outputFormat: settings.defaultOutputFormat || 'original',
+                  targetBytes,
                   isConversion: false,
                 });
               } else if (entry.ext === 'PDF') {
-                res = await compressPdfClient(entry.file, settings);
+                res = await compressPdfClient(entry.file, { ...settings, targetBytes });
               } else {
                 res = await createZipClient([entry.file], `${entry.name}.zip`, (pct) => {
                   if (selectedFiles.length === 1) setProgress(pct);
@@ -784,6 +789,17 @@ export default function UploadSection({
                   </button>
                 )}
               </div>
+
+              {operation === 'compress' && (
+                <TargetSizeControl
+                  targetValue={targetSizeValue}
+                  targetUnit={targetSizeUnit}
+                  onChangeValue={setTargetSizeValue}
+                  onChangeUnit={setTargetSizeUnit}
+                  originalSize={selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0)}
+                  disabled={processing}
+                />
+              )}
 
               {(processing || results.some((r) => !r.error)) && (
                 <ProcessingProgressCard

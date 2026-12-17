@@ -16,6 +16,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import DownloadAuthModal, { useDownloadGate } from './DownloadAuthModal';
 import ProcessingProgressCard from './ProcessingProgressCard';
+import TargetSizeControl, { computeTargetBytes } from './TargetSizeControl';
 import QuotaStatusBar from './QuotaStatusBar';
 import { saveProcessingHistory } from '../services/firestoreHistory';
 import { formatBytes } from '../utils/compressFile';
@@ -48,6 +49,9 @@ export default function VideoCompressorSection() {
   const [crf, setCrf] = useState(28);
   const [audioBitrate, setAudioBitrate] = useState('128k');
   const [fps, setFps] = useState('original');
+  const [targetSizeValue, setTargetSizeValue] = useState('');
+  const [targetSizeUnit, setTargetSizeUnit] = useState('MB');
+  const [videoDurationSec, setVideoDurationSec] = useState(null);
 
   const [processing, setProcessing] = useState(false);
   const [statusInfo, setStatusInfo] = useState(null);
@@ -118,6 +122,8 @@ export default function VideoCompressorSection() {
       crf,
       audioBitrate,
       fps,
+      targetBytes: computeTargetBytes(targetSizeValue, targetSizeUnit),
+      durationSeconds: videoDurationSec,
     };
 
     setProcessing(true);
@@ -264,6 +270,10 @@ export default function VideoCompressorSection() {
                   <video
                     src={previewUrl}
                     controls
+                    onLoadedMetadata={(e) => {
+                      const d = e.currentTarget.duration;
+                      if (Number.isFinite(d) && d > 0) setVideoDurationSec(d);
+                    }}
                     className="w-full h-[145px] object-contain"
                   />
                 </div>
@@ -403,6 +413,16 @@ export default function VideoCompressorSection() {
                       </div>
                     </div>
                   )}
+
+                  {/* Target File Size (Optional) */}
+                  <TargetSizeControl
+                    targetValue={targetSizeValue}
+                    targetUnit={targetSizeUnit}
+                    onChangeValue={setTargetSizeValue}
+                    onChangeUnit={setTargetSizeUnit}
+                    originalSize={videoFile?.size || 0}
+                    disabled={processing}
+                  />
 
                   {/* Start / Cancel Action Row */}
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
