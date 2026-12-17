@@ -18,8 +18,14 @@ import { formatBytes } from '../utils/compressFile';
 const BLOCKED_EXTS = new Set(['EXE', 'BAT', 'CMD', 'SH', 'MSI', 'DLL', 'COM', 'PS1']);
 
 export default function CloudImportModal({ isOpen, onClose, onImportFiles }) {
-  const [providerStatus, setProviderStatus] = useState({ googleDrive: false, dropbox: false });
+  const [providerStatus, setProviderStatus] = useState({
+    googleDrive: false,
+    dropbox: false,
+    redirectUris: {},
+    missing: {},
+  });
   const [statusLoading, setStatusLoading] = useState(false);
+  const [lastAttemptProvider, setLastAttemptProvider] = useState(null);
 
   const [activeProvider, setActiveProvider] = useState(null); // 'google' | 'dropbox' | null
   const [sessions, setSessions] = useState({ google: null, dropbox: null });
@@ -43,15 +49,23 @@ export default function CloudImportModal({ isOpen, onClose, onImportFiles }) {
     setStatusLoading(true);
     try {
       const res = await fetch('/api/cloud/status');
-      if (res.ok) {
-        const data = await res.json();
-        setProviderStatus({
-          googleDrive: Boolean(data.googleDrive),
-          dropbox: Boolean(data.dropbox),
-        });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        throw new Error(
+          `Cloud Import backend is unreachable (HTTP ${res.status}). Start the Express server (npm run server) to enable OAuth.`
+        );
       }
-    } catch {
-      // Handled when user attempts to connect
+      setProviderStatus({
+        googleDrive: Boolean(data.googleDrive),
+        dropbox: Boolean(data.dropbox),
+        redirectUris: data.redirectUris || {},
+        missing: data.missing || {},
+      });
+    } catch (err) {
+      setError(
+        err?.message ||
+          'Cloud Import backend is unreachable. Start the Express server (npm run server) to enable OAuth.'
+      );
     } finally {
       setStatusLoading(false);
     }
@@ -139,6 +153,7 @@ export default function CloudImportModal({ isOpen, onClose, onImportFiles }) {
 
   const handleConnect = async (provider) => {
     setError('');
+    setLastAttemptProvider(provider);
 
     // If already connected, switch directly to browser
     if (sessions[provider]) {
@@ -156,9 +171,16 @@ export default function CloudImportModal({ isOpen, onClose, onImportFiles }) {
     setConnectingProvider(provider);
     try {
       const res = await fetch(`/api/cloud/${provider}/auth-url`);
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.authUrl) {
-        throw new Error(data.error || `Unable to start ${provider} OAuth authentication.`);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.authUrl) {
+        const fallbackMsg = !data
+          ? `Cloud Import backend returned HTTP ${res.status}. Ensure the Express server (npm run server) is running.`
+          : `Unable to start ${provider === 'google' ? 'Google Drive' : 'Dropbox'} OAuth authentication.`;
+        const detail =
+          data?.redirectUri && data?.code === 'PROVIDER_NOT_CONFIGURED'
+            ? ` (Redirect URI: ${data.redirectUri})`
+            : '';
+        throw new Error((data?.error || fallbackMsg) + detail);
       }
 
       const width = 520;
@@ -442,10 +464,26 @@ export default function CloudImportModal({ isOpen, onClose, onImportFiles }) {
           {error && (
             <div
               role="alert"
-              className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 flex items-start gap-2"
+              className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 flex items-start justify-between gap-2"
             >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="flex-1">{error}</span>
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="break-words">{error}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (lastAttemptProvider) {
+                    handleConnect(lastAttemptProvider);
+                  } else {
+                    fetchProviderStatus();
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 px-2.5 py-1 text-[11px] font-semibold text-red-700 dark:text-red-300 hover:bg-red-100/50 shrink-0 cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Retry</span>
+              </button>
             </div>
           )}
 

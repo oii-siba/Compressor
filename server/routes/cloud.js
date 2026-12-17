@@ -20,16 +20,32 @@ function cleanupMaps() {
   }
 }
 
-function getGoogleConfig() {
+function getGoogleConfig(req) {
   const clientId = (process.env.GOOGLE_DRIVE_CLIENT_ID || '').trim();
   const clientSecret = (process.env.GOOGLE_DRIVE_CLIENT_SECRET || '').trim();
-  return { clientId, clientSecret, configured: Boolean(clientId && clientSecret) };
+  const redirectUri = (
+    process.env.GOOGLE_DRIVE_REDIRECT_URI ||
+    (req ? `${getBaseUrl(req)}/api/cloud/google/callback` : '')
+  ).trim();
+  const missing = [
+    !clientId && 'GOOGLE_DRIVE_CLIENT_ID',
+    !clientSecret && 'GOOGLE_DRIVE_CLIENT_SECRET',
+  ].filter(Boolean);
+  return { clientId, clientSecret, redirectUri, missing, configured: missing.length === 0 };
 }
 
-function getDropboxConfig() {
+function getDropboxConfig(req) {
   const appKey = (process.env.DROPBOX_APP_KEY || '').trim();
   const appSecret = (process.env.DROPBOX_APP_SECRET || '').trim();
-  return { appKey, appSecret, configured: Boolean(appKey && appSecret) };
+  const redirectUri = (
+    process.env.DROPBOX_REDIRECT_URI ||
+    (req ? `${getBaseUrl(req)}/api/cloud/dropbox/callback` : '')
+  ).trim();
+  const missing = [
+    !appKey && 'DROPBOX_APP_KEY',
+    !appSecret && 'DROPBOX_APP_SECRET',
+  ].filter(Boolean);
+  return { appKey, appSecret, redirectUri, missing, configured: missing.length === 0 };
 }
 
 function getBaseUrl(req) {
@@ -71,12 +87,20 @@ function getSessionFromReq(req, expectedProvider) {
   return session;
 }
 
-router.get('/status', (_req, res) => {
-  const google = getGoogleConfig();
-  const dropbox = getDropboxConfig();
+router.get('/status', (req, res) => {
+  const google = getGoogleConfig(req);
+  const dropbox = getDropboxConfig(req);
   res.json({
     googleDrive: google.configured,
     dropbox: dropbox.configured,
+    redirectUris: {
+      googleDrive: google.redirectUri,
+      dropbox: dropbox.redirectUri,
+    },
+    missing: {
+      googleDrive: google.missing,
+      dropbox: dropbox.missing,
+    },
   });
 });
 
@@ -86,17 +110,17 @@ router.get('/status', (_req, res) => {
 
 router.get('/google/auth-url', (req, res) => {
   cleanupMaps();
-  const { clientId, configured } = getGoogleConfig();
+  const { clientId, redirectUri, missing, configured } = getGoogleConfig(req);
   if (!configured) {
     return res.status(503).json({
-      error:
-        'Google Drive OAuth credentials are not configured on the server (GOOGLE_DRIVE_CLIENT_ID and GOOGLE_DRIVE_CLIENT_SECRET).',
+      error: `Google Drive OAuth is not configured on the server. Missing: ${missing.join(', ')}.`,
       code: 'PROVIDER_NOT_CONFIGURED',
+      missing,
+      redirectUri,
     });
   }
 
   const state = crypto.randomBytes(24).toString('hex');
-  const redirectUri = `${getBaseUrl(req)}/api/cloud/google/callback`;
   pendingStates.set(state, { provider: 'google', redirectUri, createdAt: Date.now() });
 
   const params = new URLSearchParams({
@@ -300,17 +324,17 @@ router.get('/google/download/:fileId', async (req, res) => {
 
 router.get('/dropbox/auth-url', (req, res) => {
   cleanupMaps();
-  const { appKey, configured } = getDropboxConfig();
+  const { appKey, redirectUri, missing, configured } = getDropboxConfig(req);
   if (!configured) {
     return res.status(503).json({
-      error:
-        'Dropbox OAuth credentials are not configured on the server (DROPBOX_APP_KEY and DROPBOX_APP_SECRET).',
+      error: `Dropbox OAuth is not configured on the server. Missing: ${missing.join(', ')}.`,
       code: 'PROVIDER_NOT_CONFIGURED',
+      missing,
+      redirectUri,
     });
   }
 
   const state = crypto.randomBytes(24).toString('hex');
-  const redirectUri = `${getBaseUrl(req)}/api/cloud/dropbox/callback`;
   pendingStates.set(state, { provider: 'dropbox', redirectUri, createdAt: Date.now() });
 
   const params = new URLSearchParams({
