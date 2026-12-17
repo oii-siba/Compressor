@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { setSoundEnabled } from '../utils/uiSound';
+import { useAuth } from './AuthContext';
 
 const SETTINGS_KEY = 'compressor_settings_v1';
 
@@ -19,6 +20,11 @@ const DEFAULT_SETTINGS = {
 const SettingsContext = createContext(null);
 
 export function SettingsProvider({ children }) {
+  const authCtx = useAuth();
+  const userUid = authCtx?.user?.uid || null;
+  const userPreferences = authCtx?.userProfile?.preferences || null;
+  const hydratedUidRef = useRef(null);
+
   const [settings, setSettings] = useState(() => {
     try {
       const saved = localStorage.getItem(SETTINGS_KEY);
@@ -29,6 +35,22 @@ export function SettingsProvider({ children }) {
   });
 
   const [showSettings, setShowSettings] = useState(false);
+
+  // Hydrate settings from Firestore userProfile.preferences when signed in
+  useEffect(() => {
+    if (!userUid) {
+      hydratedUidRef.current = null;
+      return;
+    }
+    if (userPreferences && hydratedUidRef.current !== userUid) {
+      hydratedUidRef.current = userUid;
+      setSettings((prev) => ({
+        ...DEFAULT_SETTINGS,
+        ...prev,
+        ...userPreferences,
+      }));
+    }
+  }, [userUid, userPreferences]);
 
   useEffect(() => {
     try {

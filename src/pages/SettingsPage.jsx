@@ -16,6 +16,7 @@ import {
 import PageShell from '../components/PageShell';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
+import { fetchUserProfile } from '../services/firestoreHistory';
 
 export default function SettingsPage() {
   const { user, updateProfile } = useAuth();
@@ -46,6 +47,24 @@ export default function SettingsPage() {
   useEffect(() => {
     if (user?.name) setName(user.name);
   }, [user?.name]);
+
+  // Ensure latest saved settings are loaded from Firestore when revisiting Settings
+  useEffect(() => {
+    if (!user?.uid) return;
+    let active = true;
+    fetchUserProfile(user.uid)
+      .then((profile) => {
+        if (!active || !profile) return;
+        if (profile.name) setName(profile.name);
+        if (profile.preferences) {
+          setSettings((prev) => ({ ...prev, ...profile.preferences }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.uid, setSettings]);
 
   const showSuccessToast = () => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);

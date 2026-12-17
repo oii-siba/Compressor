@@ -12,7 +12,7 @@ import {
   getDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from '../config/firebase';
+import { auth, db, firebaseProjectId, isFirebaseConfigured } from '../config/firebase';
 import { deleteCloudFile, uploadProcessedFileToCloud } from './cloudStorage';
 import {
   getCachedOperations,
@@ -41,7 +41,11 @@ export async function ensureUserDocument(user, extra = {}) {
   if (!isFirebaseConfigured || !db || !user?.uid) return null;
 
   const cached = getCachedUserProfile(user.uid);
-  if (cached && !extra.name) return cached;
+  if (cached && !extra.name) {
+    // Refresh from Firestore in background so preferences stay synced across devices
+    fetchUserProfile(user.uid).catch(() => {});
+    return cached;
+  }
 
   if (inFlightProfile.has(user.uid)) {
     return inFlightProfile.get(user.uid);
@@ -79,24 +83,192 @@ export async function ensureUserDocument(user, extra = {}) {
   return promise;
 }
 
-export async function updateUserPreferences(uid, updates) {
-  if (!isFirebaseConfigured || !db || !uid) return;
-  const userRef = doc(db, 'users', uid);
-  const timeoutMs = 12000;
-  let timerId = null;
-  try {
-    await Promise.race([
-      setDoc(userRef, updates, { merge: true }),
-      new Promise((_, reject) => {
-        timerId = setTimeout(
-          () => reject(new Error('Saving settings timed out. Please check your connection and try again.')),
-          timeoutMs
-        );
-      }),
-    ]);
-  } finally {
-    if (timerId) clearTimeout(timerId);
+function toFirestoreValue(val) {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === 'boolean') return { booleanValue: val };
+  if (typeof val === 'number') {
+    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
   }
+  if (typeof val === 'string') return { stringValue: val };
+  if (Array.isArray(val)) {
+    return { arrayValue: { values: val.map((item) => toFirestoreValue(item)) } };
+  }
+  if (typeof val === 'object') {
+    const fields = {};
+    Object.entries(val).forEach(([k, v]) => {
+      if (v !== undefined) fields[k] = toFirestoreValue(v);
+    });
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(val) };
+}
+
+function fromFirestoreValue(fv) {
+  if (!fv || typeof fv !== 'object') return null;
+  if ('nullValue' in fv) return null;
+  if ('booleanValue' in fv) return Boolean(fv.booleanValue);
+  if ('integerValue' in fv) return Number(fv.integerValue);
+  if ('doubleValue' in fv) return Number(fv.doubleValue);
+  if ('stringValue' in fv) return fv.stringValue;
+  if ('timestampValue' in fv) return fv.timestampValue;
+  if ('arrayValue' in fv) {
+    return (fv.arrayValue?.values || []).map((v) => fromFirestoreValue(v));
+  }
+  if ('mapValue' in fv) {
+    return fromFirestoreFields(fv.mapValue?.fields || {});
+  }
+  return null;
+}
+
+function fromFirestoreFields(fields = {}) {
+  const out = {};
+  Object.entries(fields).forEach(([k, v]) => {
+    out[k] = fromFirestoreValue(v);
+  });
+  return out;
+}
+
+async function patchUserDocumentRest(uid, updates) {
+  if (!firebaseProjectId || !auth?.currentUser) {
+    throw new Error('Authentication session unavailable for saving settings.');
+  }
+  const idToken = await auth.currentUser.getIdToken();
+  const keys = Object.keys(updates).filter((k) => updates[k] !== undefined);
+  if (keys.length === 0) return;
+
+  const maskParams = keys
+    .map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`)
+    .join('&');
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseProjectId
+  )}/databases/(default)/documents/users/${encodeURIComponent(uid)}?${maskParams}`;
+
+  const fields = {};
+  keys.forEach((k) => {
+    fields[k] = toFirestoreValue(updates[k]);
+  });
+
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(url, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ fields }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const msg = errData?.error?.message || `Firestore save failed (HTTP ${res.status}).`;
+      throw new Error(msg);
+    }
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Network timeout while saving settings to Firestore.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timerId);
+  }
+}
+
+async function getUserDocumentRest(uid) {
+  if (!firebaseProjectId || !auth?.currentUser) return null;
+  const idToken = await auth.currentUser.getIdToken();
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseProjectId
+  )}/databases/(default)/documents/users/${encodeURIComponent(uid)}`;
+
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${idToken}` },
+      signal: controller.signal,
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.fields ? fromFirestoreFields(data.fields) : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timerId);
+  }
+}
+
+export async function fetchUserProfile(uid) {
+  if (!isFirebaseConfigured || !uid) return null;
+  let profile = null;
+  if (db) {
+    let timerId = null;
+    try {
+      const userRef = doc(db, 'users', uid);
+      const snap = await Promise.race([
+        getDoc(userRef),
+        new Promise((_, reject) => {
+          timerId = setTimeout(() => reject(new Error('timeout')), 8000);
+        }),
+      ]);
+      if (snap?.exists?.()) {
+        profile = snap.data();
+      }
+    } catch {
+      profile = await getUserDocumentRest(uid);
+    } finally {
+      if (timerId) clearTimeout(timerId);
+    }
+  } else {
+    profile = await getUserDocumentRest(uid);
+  }
+  if (profile) {
+    setCachedUserProfile(uid, profile);
+  }
+  return profile;
+}
+
+export async function updateUserPreferences(uid, updates) {
+  if (!isFirebaseConfigured || !uid) return;
+  const userRef = db ? doc(db, 'users', uid) : null;
+
+  let sdkSaved = false;
+  let sdkError = null;
+
+  if (userRef) {
+    const timeoutMs = 8000;
+    let timerId = null;
+    try {
+      await Promise.race([
+        setDoc(userRef, updates, { merge: true }),
+        new Promise((_, reject) => {
+          timerId = setTimeout(() => reject(new Error('SDK_TIMEOUT')), timeoutMs);
+        }),
+      ]);
+      sdkSaved = true;
+    } catch (err) {
+      sdkError = err;
+    } finally {
+      if (timerId) clearTimeout(timerId);
+    }
+  }
+
+  if (!sdkSaved) {
+    try {
+      await patchUserDocumentRest(uid, updates);
+    } catch (restErr) {
+      throw new Error(
+        restErr?.message ||
+          (sdkError?.message && sdkError.message !== 'SDK_TIMEOUT'
+            ? sdkError.message
+            : 'Unable to save settings to Firestore. Please check your connection and try again.')
+      );
+    }
+  }
+
   const prev = getCachedUserProfile(uid) || {};
   setCachedUserProfile(uid, { ...prev, ...updates });
 }
