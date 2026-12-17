@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import sharp from 'sharp';
@@ -8,13 +9,21 @@ import JSZip from 'jszip';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const UPLOADS_DIR = path.join(__dirname, '..', 'uploads');
-export const PROCESSED_DIR = path.join(__dirname, '..', 'processed');
+export const UPLOADS_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'compressor-uploads')
+  : path.join(__dirname, '..', 'uploads');
+export const PROCESSED_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'compressor-processed')
+  : path.join(__dirname, '..', 'processed');
 
 export function ensureStorageDirs() {
   [UPLOADS_DIR, PROCESSED_DIR].forEach((dir) => {
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+    } catch {
+      // Ignore read-only filesystem errors in constrained environments
     }
   });
 }
