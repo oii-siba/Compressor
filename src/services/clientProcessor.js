@@ -273,13 +273,17 @@ export async function compressPdfClient(file, options = {}) {
 
   let notice = null;
 
+  let pdfRasterNotice = null;
+
   // If a target size is set and lossless stream optimization is still too large,
   // attempt progressive page-image optimization via pdfjs-dist + pdf-lib.
   if (targetBytes && blob.size > targetBytes) {
     try {
       const pdfjsLib = await import('pdfjs-dist');
-      const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-      pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+      pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+        'pdfjs-dist/build/pdf.worker.min.mjs',
+        import.meta.url
+      ).toString();
 
       const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(bytes.slice(0)) });
       const srcPdf = await loadingTask.promise;
@@ -288,6 +292,7 @@ export async function compressPdfClient(file, options = {}) {
         { scale: 1.1, quality: 0.55 },
         { scale: 0.85, quality: 0.4 },
         { scale: 0.65, quality: 0.3 },
+        { scale: 0.5, quality: 0.22 },
       ];
 
       let bestBlob = blob;
@@ -333,14 +338,16 @@ export async function compressPdfClient(file, options = {}) {
       }
       await srcPdf.destroy();
       blob = bestBlob;
-    } catch {
-      // Keep lossless stream-optimized PDF if raster optimization fails
+    } catch (pdfErr) {
+      pdfRasterNotice = `PDF stream optimization completed (${formatBytes(blob.size)}), but deep page re-encoding was unavailable (${pdfErr?.message || 'worker error'}).`;
     }
   }
 
   const stats = computeStats(file.size, blob.size);
 
-  if (targetBytes && blob.size > targetBytes) {
+  if (pdfRasterNotice) {
+    notice = pdfRasterNotice;
+  } else if (targetBytes && blob.size > targetBytes) {
     notice = `PDF optimized to ${formatBytes(blob.size)}, which is the closest valid output for the ${formatBytes(targetBytes)} target.`;
   } else if (!targetBytes && stats.percentage <= 1) {
     notice = 'This PDF is already well-optimized; searchable text and structure were preserved.';
