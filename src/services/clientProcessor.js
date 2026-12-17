@@ -360,6 +360,8 @@ export async function compressPdfClient(file, options = {}) {
     (!targetBytes && level === 'high' && blob.size > file.size * 0.92 && file.size > 200 * 1024);
 
   if (shouldRunStage2) {
+    let loadingTask = null;
+    let srcPdf = null;
     try {
       const pdfjsLib = await import('pdfjs-dist');
       pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -367,8 +369,8 @@ export async function compressPdfClient(file, options = {}) {
         import.meta.url
       ).toString();
 
-      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(bytes.slice(0)) });
-      const srcPdf = await loadingTask.promise;
+      loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(bytes.slice(0)) });
+      srcPdf = await loadingTask.promise;
       const attempts = targetBytes
         ? [
             { scale: 1.4, quality: 0.72 },
@@ -404,6 +406,9 @@ export async function compressPdfClient(file, options = {}) {
           );
           canvas.width = 0;
           canvas.height = 0;
+          if (typeof page.cleanup === 'function') {
+            page.cleanup();
+          }
           if (!jpgBlob) continue;
 
           const jpgBytes = await jpgBlob.arrayBuffer();
@@ -430,11 +435,17 @@ export async function compressPdfClient(file, options = {}) {
           bestBlob = candidateBlob;
         }
       }
-      await srcPdf.destroy();
       blob = bestBlob;
     } catch (pdfErr) {
       if (targetBytes) {
         pdfRasterNotice = `PDF stream optimization completed (${formatBytes(blob.size)}), but deep page re-encoding was unavailable (${pdfErr?.message || 'worker error'}).`;
+      }
+    } finally {
+      if (srcPdf && typeof srcPdf.cleanup === 'function') {
+        await srcPdf.cleanup().catch(() => {});
+      }
+      if (loadingTask && typeof loadingTask.destroy === 'function') {
+        await loadingTask.destroy().catch(() => {});
       }
     }
   }
