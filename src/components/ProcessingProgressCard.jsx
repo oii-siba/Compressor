@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, FileText, Loader2, Sparkles, Square } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileText, Loader2, Sparkles, Square } from 'lucide-react';
 import { formatBytes } from '../utils/compressFile';
 
 const STAGES = ['Preparing File', 'Reading File', 'Processing', 'Optimizing', 'Finalizing', 'Completed'];
@@ -36,10 +36,14 @@ export default function ProcessingProgressCard({
   const strokeDashoffset =
     clampedPct !== null ? circumference - (clampedPct / 100) * circumference : circumference * 0.72;
 
+  const targetMissed = Boolean(resolvedCompleted && summary?.hasTarget && !summary?.targetAchieved);
+
   const titleText = resolvedCompleted
-    ? operationType === 'convert'
-      ? 'Conversion Completed Successfully'
-      : 'Compression Completed Successfully'
+    ? targetMissed
+      ? 'Target Not Achieved — Closest Result Saved'
+      : operationType === 'convert'
+        ? 'Conversion Completed Successfully'
+        : 'Compression Completed Successfully'
     : operationType === 'convert'
       ? 'Converting Your File...'
       : 'Compressing Your File...';
@@ -96,9 +100,15 @@ export default function ProcessingProgressCard({
 
           <div className="absolute inset-0 flex items-center justify-center">
             {resolvedCompleted ? (
-              <div className="w-11 h-11 rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600 animate-scale-in">
-                <CheckCircle2 className="w-6 h-6" />
-              </div>
+              targetMissed ? (
+                <div className="w-11 h-11 rounded-full bg-amber-100 dark:bg-amber-950/60 flex items-center justify-center text-amber-600 animate-scale-in">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+              ) : (
+                <div className="w-11 h-11 rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600 animate-scale-in">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+              )
             ) : clampedPct !== null ? (
               <span className="text-sm font-extrabold text-slate-800 dark:text-slate-100 tabular-nums">
                 {clampedPct}%
@@ -218,6 +228,19 @@ export default function ProcessingProgressCard({
               {summary.percentage > 0 && (
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[11px]">
                   Saved {formatBytes(summary.spaceSaved)} (-{summary.percentage}%)
+                </span>
+              )}
+              {summary.hasTarget && summary.requestedTargetBytes && (
+                <span
+                  className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${
+                    summary.targetAchieved
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {summary.targetAchieved
+                    ? `Target Achieved (${formatBytes(summary.requestedTargetBytes)})`
+                    : `Target Not Achieved (Requested ${formatBytes(summary.requestedTargetBytes)})`}
                 </span>
               )}
             </div>

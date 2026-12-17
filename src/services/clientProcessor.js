@@ -290,9 +290,11 @@ export async function compressPdfClient(file, options = {}) {
       const attempts = [
         { scale: 1.4, quality: 0.72 },
         { scale: 1.1, quality: 0.55 },
-        { scale: 0.85, quality: 0.4 },
-        { scale: 0.65, quality: 0.3 },
-        { scale: 0.5, quality: 0.22 },
+        { scale: 0.85, quality: 0.42 },
+        { scale: 0.65, quality: 0.32 },
+        { scale: 0.5, quality: 0.24 },
+        { scale: 0.38, quality: 0.18 },
+        { scale: 0.28, quality: 0.13 },
       ];
 
       let bestBlob = blob;
@@ -300,7 +302,12 @@ export async function compressPdfClient(file, options = {}) {
         const outDoc = await PDFDocument.create();
         for (let p = 1; p <= srcPdf.numPages; p++) {
           const page = await srcPdf.getPage(p);
-          const viewport = page.getViewport({ scale: attempt.scale });
+          const baseViewport = page.getViewport({ scale: 1 });
+          const maxDim = Math.max(baseViewport.width, baseViewport.height) || 1;
+          // Ensure rendered page never drops below 180px on its longest side
+          const minScale = Math.min(1, 180 / maxDim);
+          const effectiveScale = Math.max(minScale, attempt.scale);
+          const viewport = page.getViewport({ scale: effectiveScale });
           const canvas = document.createElement('canvas');
           canvas.width = Math.max(1, Math.round(viewport.width));
           canvas.height = Math.max(1, Math.round(viewport.height));
@@ -348,7 +355,7 @@ export async function compressPdfClient(file, options = {}) {
   if (pdfRasterNotice) {
     notice = pdfRasterNotice;
   } else if (targetBytes && blob.size > targetBytes) {
-    notice = `PDF optimized to ${formatBytes(blob.size)}, which is the closest valid output for the ${formatBytes(targetBytes)} target.`;
+    notice = `Target Not Achieved: PDF optimized to ${formatBytes(blob.size)}, which is the closest valid output for the ${formatBytes(targetBytes)} target.`;
   } else if (!targetBytes && stats.percentage <= 1) {
     notice = 'This PDF is already well-optimized; searchable text and structure were preserved.';
   }

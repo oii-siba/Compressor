@@ -62,6 +62,7 @@ export default function UploadSection({
   const previewUrlsRef = useRef([]);
   const resultUrlsRef = useRef([]);
   const cancelRef = useRef(false);
+  const processingRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -130,8 +131,17 @@ export default function UploadSection({
     const maxBytes = maxAllowedMb * 1024 * 1024;
     const accepted = [];
     const warnings = [];
+    const existingFingerprints = new Set(
+      selectedFiles.map((f) => `${f.name}::${f.size}::${f.file?.lastModified || 0}`)
+    );
 
     for (const file of incoming.slice(0, availableSlots)) {
+      const fingerprint = `${file.name}::${file.size}::${file.lastModified || 0}`;
+      if (existingFingerprints.has(fingerprint)) {
+        warnings.push(`${file.name} is already in the queue and was skipped to avoid duplicates.`);
+        continue;
+      }
+      existingFingerprints.add(fingerprint);
       const ext = file.name.includes('.') ? file.name.split('.').pop().toUpperCase() : 'FILE';
       if (BLOCKED_EXTS.has(ext)) {
         warnings.push(`${file.name} has an unsupported executable format (.${ext.toLowerCase()}) and was skipped.`);
@@ -212,7 +222,40 @@ export default function UploadSection({
     if (!totalBatchBytes) return null;
     const totalOriginal = allFiles.reduce((sum, f) => sum + (f.size || 0), 0);
     if (totalOriginal <= 0) return null;
-    return Math.max(16 * 1024, Math.floor(((entry.size || 0) / totalOriginal) * totalBatchBytes));
+    if (totalBatchBytes >= totalOriginal) {
+      return entry.size || totalBatchBytes;
+    }
+
+    // Proportional allocation with surplus redistribution from files smaller than their share
+    const allocations = new Map();
+    let remainingBudget = totalBatchBytes;
+    let remainingFiles = [...allFiles];
+
+    while (remainingFiles.length > 0) {
+      const remTotal = remainingFiles.reduce((sum, f) => sum + (f.size || 0), 0) || 1;
+      let cappedAny = false;
+      const nextRemaining = [];
+      for (const f of remainingFiles) {
+        const share = Math.max(12 * 1024, Math.floor(((f.size || 0) / remTotal) * remainingBudget));
+        if ((f.size || 0) <= share) {
+          allocations.set(f.id, f.size || share);
+          remainingBudget = Math.max(0, remainingBudget - (f.size || 0));
+          cappedAny = true;
+        } else {
+          nextRemaining.push(f);
+        }
+      }
+      if (!cappedAny) {
+        for (const f of remainingFiles) {
+          const share = Math.max(12 * 1024, Math.floor(((f.size || 0) / remTotal) * remainingBudget));
+          allocations.set(f.id, share);
+        }
+        break;
+      }
+      remainingFiles = nextRemaining;
+    }
+
+    return allocations.get(entry.id) ?? Math.max(12 * 1024, Math.floor(((entry.size || 0) / totalOriginal) * totalBatchBytes));
   };
 
   const clearQueue = () => {
@@ -259,7 +302,8 @@ export default function UploadSection({
   };
 
   const handleProcess = async () => {
-    if (!selectedFiles.length || processing) return;
+    if (!selectedFiles.length || processingRef.current || processing) return;
+    processingRef.current = true;
     cancelRef.current = false;
     const runOperationId =
       typeof crypto !== 'undefined' && crypto.randomUUID
@@ -336,12 +380,13 @@ export default function UploadSection({
                 }
               }
               resultUrlsRef.current.push(res.downloadUrl);
-              processedFiles.push(res);
+              processedFiles.push({ ...res, sourceId: entry.id });
               setFileStatuses((prev) =>
                 prev.map((item, idx) => (idx === i ? { ...item, status: 'done' } : item))
               );
             } catch (fileErr) {
               processedFiles.push({
+                sourceId: entry.id,
                 originalName: entry.name,
                 error: fileErr.message || 'Failed to process file.',
               });
@@ -425,11 +470,20 @@ export default function UploadSection({
         return;
       }
 
+      // Deduplicate by sourceId so each input file produces at most one output record
+      const seenSourceIds = new Set();
+      const uniqueProcessedFiles = processedFiles.filter((item) => {
+        const key = item.sourceId || item.originalName;
+        if (seenSourceIds.has(key)) return false;
+        seenSourceIds.add(key);
+        return true;
+      });
+
       setProcessStatus('finalizing');
       setProgressStage('Finalizing');
-      setResults(processedFiles);
+      setResults(uniqueProcessedFiles);
 
-      const successful = processedFiles.filter((r) => !r.error && r.blob);
+      const successful = uniqueProcessedFiles.filter((r) => !r.error && r.blob);
       if (successful.length > 1) {
         const bundled = await bundleBlobsAsZip(successful, 'compressor-batch.zip');
         resultUrlsRef.current.push(bundled.downloadUrl);
@@ -485,6 +539,7 @@ export default function UploadSection({
       setErrorMsg(err.message || 'Processing failed.');
       setProcessStatus('error');
     } finally {
+      processingRef.current = false;
       setProcessing(false);
     }
   };
@@ -959,7 +1014,35 @@ export default function UploadSection({
                       totalOriginalSize > 0
                         ? Math.max(0, Math.round((spaceSaved / totalOriginalSize) * 100))
                         : 0;
-                    return { totalOriginalSize, totalFinalSize, spaceSaved, percentage };
+                    const isBatchMode =
+                      operation === 'compress' &&
+                      !bundleZip &&
+                      selectedFiles.length > 1 &&
+                      targetMode === 'batch';
+                    const batchTargetBytes = isBatchMode
+                      ? computeTargetBytes(targetSizeValue, targetSizeUnit)
+                      : null;
+                    const targetedItems = ok.filter((r) => r.targetBytes);
+                    const requestedTargetBytes = batchTargetBytes
+                      ? batchTargetBytes
+                      : targetedItems.length > 0
+                        ? targetedItems.reduce((s, r) => s + (r.targetBytes || 0), 0)
+                        : null;
+                    const hasTarget = Boolean(requestedTargetBytes);
+                    const targetAchieved = batchTargetBytes
+                      ? totalFinalSize <= batchTargetBytes
+                      : targetedItems.length > 0
+                        ? targetedItems.every((r) => r.targetMet === true)
+                        : true;
+                    return {
+                      totalOriginalSize,
+                      totalFinalSize,
+                      spaceSaved,
+                      percentage,
+                      requestedTargetBytes,
+                      hasTarget,
+                      targetAchieved,
+                    };
                   })()}
                 />
               )}
@@ -1003,7 +1086,7 @@ export default function UploadSection({
               <ul className="space-y-2">
                 {results.map((res, idx) => (
                   <li
-                    key={`${res.originalName}-${idx}`}
+                    key={res.sourceId || `${res.originalName}-${idx}`}
                     className={`flex flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-2 border ${
                       res.error
                         ? 'bg-red-50/50 border-red-200'
@@ -1049,7 +1132,7 @@ export default function UploadSection({
                             )}
                             {res.targetBytes && res.targetMet === false && (
                               <span className="bg-amber-100 text-amber-800 font-semibold px-1.5 py-0.5 rounded text-[10px]">
-                                Target {formatBytes(res.targetBytes)} • Closest: {formatBytes(res.finalSize)}
+                                Target Not Achieved ({formatBytes(res.targetBytes)}) • Closest: {formatBytes(res.finalSize)}
                               </span>
                             )}
                             {res.cloudStatus === 'uploading' && (
