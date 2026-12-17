@@ -18,7 +18,7 @@ import DownloadAuthModal, { useDownloadGate } from './DownloadAuthModal';
 import ProcessingProgressCard from './ProcessingProgressCard';
 import TargetSizeControl, { computeTargetBytes } from './TargetSizeControl';
 import QuotaStatusBar from './QuotaStatusBar';
-import { saveProcessingHistory } from '../services/firestoreHistory';
+import { saveOperationWithCloudFile } from '../services/firestoreHistory';
 import { formatBytes } from '../utils/compressFile';
 import {
   cancelVideoCompression,
@@ -145,23 +145,23 @@ export default function VideoCompressorSection() {
       setProcessing(false);
       setStatusInfo(null);
 
-      if (user?.uid) {
-        const inputExt = videoFile.name.includes('.')
-          ? videoFile.name.split('.').pop().toUpperCase()
-          : 'MP4';
-        saveProcessingHistory(user.uid, {
-          fileName: res.originalName,
-          processedName: res.processedName,
-          operationType: 'compress',
-          inputFormat: inputExt,
-          outputFormat: res.outputFormat,
-          originalSize: res.originalSize,
-          outputSize: res.finalSize,
-          savedBytes: res.spaceSaved,
-          compressionPercentage: res.compressionPercentage,
-          status: 'completed',
-          downloadUrl: null, // Privacy-first: local blob only, never stored on server
-        }).catch(() => {});
+      if (user?.uid && res.blob) {
+        saveOperationWithCloudFile(user.uid, {
+          ...res,
+          operationType: 'compression',
+          finalSize: res.finalSize,
+          percentage: res.compressionPercentage,
+        }).then((cloudRes) => {
+          setResult((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  cloudStatus: cloudRes.ok ? 'saved' : 'failed',
+                  cloudError: cloudRes.ok ? '' : cloudRes.error,
+                }
+              : prev
+          );
+        });
       }
     } catch (err) {
       setError(err.message || 'Video compression failed.');

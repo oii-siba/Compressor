@@ -6,6 +6,7 @@ import {
   browserLocalPersistence,
 } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -26,6 +27,7 @@ export const isFirebaseConfigured = Boolean(
 let app = null;
 let auth = null;
 let db = null;
+let storage = null;
 let googleProvider = null;
 
 if (isFirebaseConfigured) {
@@ -33,8 +35,9 @@ if (isFirebaseConfigured) {
   auth = getAuth(app);
   setPersistence(auth, browserLocalPersistence).catch(() => {});
   db = getFirestore(app);
+  storage = getStorage(app);
   googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({ prompt: 'select_account' });
 }
 
-export { app, auth, db, googleProvider };
+export { app, auth, db, storage, googleProvider };

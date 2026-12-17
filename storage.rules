@@ -1,0 +1,10 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Private lifetime cloud storage per authenticated user UID:
+    // users/{userId}/processed/{operationId}/{fileName}
+    match /users/{userId}/processed/{operationId}/{fileName} {
+      allow read, write, delete: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}

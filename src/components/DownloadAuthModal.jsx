@@ -66,22 +66,26 @@ export function useDownloadGate(user, onExpired) {
     [user, onExpired]
   );
 
-  const resumePendingDownload = useCallback(() => {
-    setAuthModalOpen(false);
-    if (!pendingDownload?.items?.length) {
-      onExpired?.('Your temporary processed file expired. Please process the file again.');
-      setPendingDownload(null);
-      return;
-    }
-    const items = pendingDownload.items;
-    setPendingDownload(null);
-    items.forEach((item) => {
-      const ok = triggerFileDownload(item.url, item.fileName);
-      if (!ok) {
+  const resumePendingDownload = useCallback(
+    (saveToCloud = true, authUser = null) => {
+      setAuthModalOpen(false);
+      if (!pendingDownload?.items?.length) {
         onExpired?.('Your temporary processed file expired. Please process the file again.');
+        setPendingDownload(null);
+        return null;
       }
-    });
-  }, [pendingDownload, onExpired]);
+      const items = pendingDownload.items;
+      setPendingDownload(null);
+      items.forEach((item) => {
+        const ok = triggerFileDownload(item.url, item.fileName);
+        if (!ok) {
+          onExpired?.('Your temporary processed file expired. Please process the file again.');
+        }
+      });
+      return { saveToCloud, authUser, items };
+    },
+    [pendingDownload, onExpired]
+  );
 
   const closeAuthModal = useCallback(() => {
     setAuthModalOpen(false);
@@ -111,6 +115,7 @@ export default function DownloadAuthModal({
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [saveToCloud, setSaveToCloud] = useState(true);
 
   useEffect(() => {
     if (isOpen) {
@@ -148,12 +153,13 @@ export default function DownloadAuthModal({
 
     setLoading(true);
     try {
+      let authUser = null;
       if (mode === 'signup') {
-        await register(name.trim(), email, password);
+        authUser = await register(name.trim(), email, password);
       } else {
-        await login(email, password, true);
+        authUser = await login(email, password, true);
       }
-      onAuthenticated?.();
+      onAuthenticated?.(saveToCloud, authUser);
     } catch (err) {
       setError(err?.message || 'Authentication failed. Please try again.');
     } finally {
@@ -168,7 +174,7 @@ export default function DownloadAuthModal({
     try {
       const res = await loginWithGoogle();
       if (res && !res.redirected) {
-        onAuthenticated?.();
+        onAuthenticated?.(saveToCloud, res);
       }
     } catch (err) {
       setError(err?.message || 'Google Sign In failed. Please try again.');
@@ -226,6 +232,16 @@ export default function DownloadAuthModal({
               </p>
             </div>
           </div>
+
+          <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none px-0.5">
+            <input
+              type="checkbox"
+              checked={saveToCloud}
+              onChange={(e) => setSaveToCloud(e.target.checked)}
+              className="accent-[#F4511E] rounded"
+            />
+            <span>Save permanently to my cloud history (access from any device)</span>
+          </label>
 
           {!isFirebaseConfigured && mode !== 'prompt' && (
             <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-800">

@@ -13,6 +13,7 @@ import {
   FileArchive,
   Square,
   RotateCcw,
+  Cloud,
 } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import DownloadAuthModal, { useDownloadGate } from '../components/DownloadAuthModal';
@@ -21,7 +22,7 @@ import QuotaStatusBar from '../components/QuotaStatusBar';
 import { useAuth } from '../context/AuthContext';
 import { auth } from '../config/firebase';
 import { useSettings } from '../context/SettingsContext';
-import { saveProcessingHistory } from '../services/firestoreHistory';
+import { saveOperationWithCloudFile } from '../services/firestoreHistory';
 import {
   bundleBlobsAsZip,
   formatBytes,
@@ -209,6 +210,36 @@ export default function ConvertPage() {
       if (next.length === 0) setPdfPageCount(null);
       return next;
     });
+  };
+
+  const uploadConvertedToCloud = async (targetUid, idx, item) => {
+    if (!targetUid || !item?.blob) return;
+    setResults((prev) =>
+      prev.map((r, i) =>
+        i === idx ? { ...r, cloudStatus: 'uploading', cloudProgress: 0, cloudError: '' } : r
+      )
+    );
+    const cloudRes = await saveOperationWithCloudFile(
+      targetUid,
+      { ...item, operationType: 'conversion' },
+      (pct) => {
+        setResults((prev) =>
+          prev.map((r, i) => (i === idx ? { ...r, cloudProgress: pct } : r))
+        );
+      }
+    );
+    setResults((prev) =>
+      prev.map((r, i) =>
+        i === idx
+          ? {
+              ...r,
+              cloudStatus: cloudRes.ok ? 'saved' : 'failed',
+              cloudError: cloudRes.ok ? '' : cloudRes.error || 'Cloud save failed.',
+              storagePath: cloudRes.storagePath || null,
+            }
+          : r
+      )
+    );
   };
 
   const handleConvert = async () => {
@@ -487,25 +518,11 @@ export default function ConvertPage() {
       }
 
       if (user?.uid && successful.length > 0) {
-        Promise.allSettled(
-          successful.map((item) => {
-            const inputExt = item.originalName?.includes('.')
-              ? item.originalName.split('.').pop().toUpperCase()
-              : 'FILE';
-            return saveProcessingHistory(user.uid, {
-              fileName: item.originalName,
-              processedName: item.processedName,
-              operationType: 'convert',
-              inputFormat: inputExt,
-              outputFormat: item.outputFormat,
-              originalSize: item.originalSize,
-              outputSize: item.finalSize,
-              savedBytes: Math.max(0, (item.originalSize || 0) - (item.finalSize || 0)),
-              status: 'completed',
-              downloadUrl: null,
-            });
-          })
-        ).catch(() => {});
+        processed.forEach((item, idx) => {
+          if (!item.error && item.blob) {
+            uploadConvertedToCloud(user.uid, idx, item);
+          }
+        });
       }
     } catch (err) {
       setError(err.message || 'Conversion failed.');
@@ -885,11 +902,39 @@ export default function ConvertPage() {
                               <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                                 {res.processedName}
                               </p>
-                              <p className="text-[11px] text-slate-500">
-                                {formatBytes(res.originalSize)} → {formatBytes(res.finalSize)} •{' '}
-                                <span className="font-bold">{res.outputFormat}</span>
-                                {res.pageCount ? ` (${res.pageCount} pages)` : ''}
+                              <p className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">
+                                <span>
+                                  {formatBytes(res.originalSize)} → {formatBytes(res.finalSize)} •{' '}
+                                  <span className="font-bold">{res.outputFormat}</span>
+                                  {res.pageCount ? ` (${res.pageCount} pages)` : ''}
+                                </span>
+                                {res.cloudStatus === 'uploading' && (
+                                  <span className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 font-semibold px-1.5 py-0.5 rounded text-[10px]">
+                                    <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                    Uploading to Cloud ({res.cloudProgress ?? 0}%)
+                                  </span>
+                                )}
+                                {res.cloudStatus === 'saved' && (
+                                  <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-700 font-semibold px-1.5 py-0.5 rounded text-[10px]">
+                                    <Cloud className="w-2.5 h-2.5" />
+                                    Saved Permanently
+                                  </span>
+                                )}
+                                {res.cloudStatus === 'failed' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => uploadConvertedToCloud(user?.uid, idx, res)}
+                                    title={res.cloudError}
+                                    className="inline-flex items-center gap-1 bg-amber-100 hover:bg-amber-200 text-amber-800 font-semibold px-1.5 py-0.5 rounded text-[10px] cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-2.5 h-2.5" />
+                                    Cloud Save Failed • Retry
+                                  </button>
+                                )}
                               </p>
+                              {res.cloudStatus === 'failed' && res.cloudError && (
+                                <p className="text-[10.5px] text-amber-700 mt-0.5">{res.cloudError}</p>
+                              )}
                             </div>
                           </div>
 
@@ -932,7 +977,17 @@ export default function ConvertPage() {
         isOpen={authModalOpen}
         pendingDownload={pendingDownload}
         onClose={closeAuthModal}
-        onAuthenticated={resumePendingDownload}
+        onAuthenticated={(saveToCloud, authUser) => {
+          resumePendingDownload(saveToCloud, authUser);
+          const uid = authUser?.uid || user?.uid;
+          if (saveToCloud && uid) {
+            results.forEach((item, idx) => {
+              if (!item.error && item.blob && item.cloudStatus !== 'saved') {
+                uploadConvertedToCloud(uid, idx, item);
+              }
+            });
+          }
+        }}
       />
     </PageShell>
   );

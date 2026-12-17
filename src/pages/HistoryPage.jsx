@@ -19,6 +19,7 @@ import {
   deleteUserOperation,
   clearAllUserOperations,
 } from '../services/firestoreHistory';
+import { downloadCloudFile } from '../services/cloudStorage';
 import { getCachedOperations } from '../services/userCache';
 import { formatBytes } from '../utils/compressFile';
 
@@ -96,12 +97,12 @@ export default function HistoryPage() {
     setTimeout(() => setSuccessMsg(''), 3000);
   };
 
-  const handleDeleteOne = async (id) => {
+  const handleDeleteOne = async (item) => {
     try {
-      await deleteUserOperation(user.uid, id);
-      setItems((prev) => prev.filter((item) => item.id !== id));
-      if (detailItem?.id === id) setDetailItem(null);
-      notifySuccess('Operation record deleted.');
+      await deleteUserOperation(user.uid, item.id, item.storagePath);
+      setItems((prev) => prev.filter((row) => row.id !== item.id));
+      if (detailItem?.id === item.id) setDetailItem(null);
+      notifySuccess('File and operation record deleted permanently.');
     } catch (err) {
       setError(err.message || 'Failed to delete record.');
     }
@@ -318,20 +319,20 @@ export default function HistoryPage() {
                         <span>Details</span>
                       </button>
 
-                      {item.downloadUrl && (
-                        <a
-                          href={item.downloadUrl}
-                          download={item.processedName || item.fileName}
-                          className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg"
+                      {(item.storagePath || item.downloadUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => downloadCloudFile(item).catch((e) => setError(e.message))}
+                          className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5 text-[#f24e1e]" />
                           <span>Download</span>
-                        </a>
+                        </button>
                       )}
 
                       <button
                         type="button"
-                        onClick={() => handleDeleteOne(item.id)}
+                        onClick={() => handleDeleteOne(item)}
                         aria-label={`Delete ${item.fileName}`}
                         className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg"
                       >

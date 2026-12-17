@@ -14,8 +14,13 @@ import {
 } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import RecentFoldersSection from '../components/RecentFoldersSection';
+import CloudSavedFilesSection from '../components/CloudSavedFilesSection';
 import { useAuth } from '../context/AuthContext';
-import { deleteUserOperation, fetchUserOperations } from '../services/firestoreHistory';
+import {
+  deleteUserOperation,
+  fetchUserOperations,
+  subscribeUserOperations,
+} from '../services/firestoreHistory';
 import { getCachedOperations } from '../services/userCache';
 import { groupOperationsByFolder } from '../utils/folderCategories';
 import { formatBytes } from '../utils/compressFile';
@@ -61,8 +66,24 @@ export default function DashboardPage() {
   }, [user?.uid]);
 
   useEffect(() => {
-    loadOperations();
-  }, [loadOperations]);
+    if (!user?.uid) return undefined;
+    const unsubscribe = subscribeUserOperations(user.uid, {
+      onData: (rows) => {
+        setOperations(rows);
+        setLoading(false);
+        setSyncing(false);
+        setError('');
+      },
+      onError: (err) => {
+        setLoading(false);
+        setSyncing(false);
+        if (!getCachedOperations(user.uid)) {
+          setError(err?.message || 'Unable to load your processing history from Firestore.');
+        }
+      },
+    });
+    return () => unsubscribe();
+  }, [user?.uid]);
 
   useEffect(() => {
     console.info('[AuthDiag] DashboardPage auth state:', {
@@ -85,8 +106,12 @@ export default function DashboardPage() {
   const stats = useMemo(() => {
     const totalFiles = operations.length;
     const totalSaved = operations.reduce((sum, op) => sum + Math.max(0, op.savedBytes || 0), 0);
-    const totalCompressions = operations.filter((op) => op.operationType === 'compress').length;
-    const totalConversions = operations.filter((op) => op.operationType === 'convert').length;
+    const totalCompressions = operations.filter(
+      (op) => op.operationType === 'compress' || op.operationType === 'compression'
+    ).length;
+    const totalConversions = operations.filter(
+      (op) => op.operationType === 'convert' || op.operationType === 'conversion'
+    ).length;
     return { totalFiles, totalSaved, totalCompressions, totalConversions };
   }, [operations]);
 
@@ -96,13 +121,19 @@ export default function DashboardPage() {
     if (!user?.uid || !folder?.files?.length) return;
     try {
       await Promise.all(
-        folder.files.map((item) => deleteUserOperation(user.uid, item.id))
+        folder.files.map((item) => deleteUserOperation(user.uid, item.id, item.storagePath))
       );
       const removedIds = new Set(folder.files.map((f) => f.id));
       setOperations((prev) => prev.filter((op) => !removedIds.has(op.id)));
     } catch (err) {
       setError(err.message || 'Failed to clear folder history.');
     }
+  };
+
+  const handleDeleteCloudOperation = async (item) => {
+    if (!user?.uid || !item?.id) return;
+    await deleteUserOperation(user.uid, item.id, item.storagePath);
+    setOperations((prev) => prev.filter((op) => op.id !== item.id));
   };
 
   const notifications = useMemo(() => {
@@ -408,6 +439,13 @@ export default function DashboardPage() {
           folders={folders}
           loading={loading}
           onClearFolder={handleClearFolder}
+        />
+
+        {/* Cross-Device Saved Cloud Files Section */}
+        <CloudSavedFilesSection
+          operations={operations}
+          loading={loading}
+          onDeleteOperation={handleDeleteCloudOperation}
         />
       </div>
     </PageShell>

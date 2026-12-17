@@ -1,18 +1,19 @@
 import {
   collection,
-  addDoc,
   getDocs,
   deleteDoc,
   doc,
   orderBy,
   query,
   limit,
+  onSnapshot,
   serverTimestamp,
   setDoc,
   getDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../config/firebase';
+import { deleteCloudFile, uploadProcessedFileToCloud } from './cloudStorage';
 import {
   getCachedOperations,
   setCachedOperations,
@@ -23,6 +24,18 @@ import {
 const recentSaves = new Set();
 const inFlightOps = new Map();
 const inFlightProfile = new Map();
+
+export function generateOperationId() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `op_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function normalizeOperationType(opType) {
+  if (opType === 'convert' || opType === 'conversion') return 'conversion';
+  return 'compression';
+}
 
 export async function ensureUserDocument(user, extra = {}) {
   if (!isFirebaseConfigured || !db || !user?.uid) return null;
@@ -77,7 +90,7 @@ export async function updateUserPreferences(uid, updates) {
 /**
  * Save a completed compression or conversion record to:
  * users/{userId}/operations/{operationId}
- * Updates local UID-scoped cache immediately and never throws.
+ * Uses deterministic operationId with setDoc to prevent duplicate records.
  */
 export async function saveProcessingHistory(uid, record) {
   if (!isFirebaseConfigured || !db || !uid) {
@@ -87,6 +100,7 @@ export async function saveProcessingHistory(uid, record) {
     return { ok: false, skipped: true };
   }
 
+  const operationId = record.operationId || generateOperationId();
   const fileName = record.fileName || record.originalName || 'file';
   const processedName = record.processedName || fileName;
   const originalSize = Number(record.originalSize) || 0;
@@ -102,55 +116,146 @@ export async function saveProcessingHistory(uid, record) {
       ? Math.max(0, Math.round((savedBytes / originalSize) * 100))
       : 0;
 
-  const dedupKey = `${uid}:${record.operationType}:${fileName}:${processedName}:${outputSize}`;
+  const dedupKey = `${uid}:${operationId}`;
   if (recentSaves.has(dedupKey)) {
-    return { ok: true, deduplicated: true };
+    return { ok: true, id: operationId, deduplicated: true };
   }
   recentSaves.add(dedupKey);
-  setTimeout(() => recentSaves.delete(dedupKey), 5000);
+  setTimeout(() => recentSaves.delete(dedupKey), 10000);
 
   const nowIso = new Date().toISOString();
   const payload = {
     userId: uid,
     fileName,
     processedName,
-    operationType: record.operationType,
+    operationType: normalizeOperationType(record.operationType),
     inputFormat: (record.inputFormat || 'FILE').toUpperCase(),
     outputFormat: (record.outputFormat || 'FILE').toUpperCase(),
     originalSize,
     outputSize,
     savedBytes,
     compressionPercentage,
+    storagePath: record.storagePath || null,
+    mimeType: record.mimeType || 'application/octet-stream',
+    cloudSaved: Boolean(record.storagePath),
     status: 'completed',
     downloadUrl: record.downloadUrl || null,
     processingDate: nowIso,
     createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
   };
 
   try {
-    const opsRef = collection(db, 'users', uid, 'operations');
-    const docRef = await addDoc(opsRef, payload);
+    const opDocRef = doc(db, 'users', uid, 'operations', operationId);
+    await setDoc(opDocRef, payload);
 
-    // Update UID-scoped cache so Dashboard/History reflect it immediately
     const existing = getCachedOperations(uid) || [];
-    setCachedOperations(uid, [
-      { ...payload, id: docRef.id, createdAtMs: Date.now() },
-      ...existing,
-    ]);
+    if (!existing.some((op) => op.id === operationId)) {
+      setCachedOperations(uid, [
+        { ...payload, id: operationId, createdAtMs: Date.now() },
+        ...existing,
+      ]);
+    }
 
-    return { ok: true, id: docRef.id };
+    return { ok: true, id: operationId };
   } catch (err) {
     recentSaves.delete(dedupKey);
     return { ok: false, error: err?.message || 'Could not save processing history.' };
   }
 }
 
+/**
+ * Upload processed Blob to Firebase Storage, then save Firestore history record.
+ * Cleans up orphaned Storage object if Firestore save fails.
+ */
+export async function saveOperationWithCloudFile(uid, item, onUploadProgress) {
+  if (!isFirebaseConfigured || !db || !uid || !item?.blob) {
+    return { ok: false, error: 'Missing authenticated user or processed file.' };
+  }
+
+  const operationId = item.operationId || generateOperationId();
+  const processedName = item.processedName || item.originalName || 'processed-file';
+  const mimeType = item.mimeType || item.blob.type || 'application/octet-stream';
+
+  let uploaded = null;
+  try {
+    uploaded = await uploadProcessedFileToCloud(
+      uid,
+      operationId,
+      processedName,
+      item.blob,
+      mimeType,
+      onUploadProgress
+    );
+  } catch (uploadErr) {
+    return {
+      ok: false,
+      stage: 'storage',
+      error: uploadErr?.message || 'Cloud file upload failed.',
+    };
+  }
+
+  const inputExt = item.originalName?.includes('.')
+    ? item.originalName.split('.').pop().toUpperCase()
+    : item.inputFormat || 'FILE';
+
+  const historyRes = await saveProcessingHistory(uid, {
+    operationId,
+    fileName: item.originalName || processedName,
+    processedName,
+    operationType: item.operationType || 'compression',
+    inputFormat: inputExt,
+    outputFormat: item.outputFormat || 'FILE',
+    originalSize: item.originalSize || 0,
+    outputSize: item.finalSize ?? item.outputSize ?? item.blob.size,
+    savedBytes: item.spaceSaved ?? Math.max(0, (item.originalSize || 0) - (item.finalSize || item.blob.size)),
+    compressionPercentage: item.percentage ?? item.compressionPercentage ?? 0,
+    storagePath: uploaded.storagePath,
+    mimeType,
+    downloadUrl: uploaded.downloadUrl,
+    status: 'completed',
+  });
+
+  if (!historyRes.ok) {
+    // Clean up orphaned Storage object if Firestore write failed
+    await deleteCloudFile(uploaded.storagePath).catch(() => {});
+    return {
+      ok: false,
+      stage: 'firestore',
+      error: historyRes.error || 'Could not save operation metadata to Firestore.',
+    };
+  }
+
+  return {
+    ok: true,
+    id: operationId,
+    storagePath: uploaded.storagePath,
+    downloadUrl: uploaded.downloadUrl,
+  };
+}
+
 export const saveOperationRecord = saveProcessingHistory;
+
+function mapSnapshotDocs(docs) {
+  return docs.map((d) => {
+    const data = d.data();
+    const createdAtMs = data.createdAt?.toMillis
+      ? data.createdAt.toMillis()
+      : data.processingDate
+      ? new Date(data.processingDate).getTime()
+      : Date.now();
+    return {
+      id: d.id,
+      ...data,
+      createdAtMs,
+    };
+  });
+}
 
 /**
  * Deduplicated Firestore fetch with UID-scoped cache update.
  */
-export async function fetchUserOperations(uid, maxRows = 100) {
+export async function fetchUserOperations(uid, maxRows = 250) {
   if (!isFirebaseConfigured || !db || !uid) return [];
 
   const cacheKey = `${uid}:${maxRows}`;
@@ -162,20 +267,7 @@ export async function fetchUserOperations(uid, maxRows = 100) {
     const opsRef = collection(db, 'users', uid, 'operations');
     const q = query(opsRef, orderBy('createdAt', 'desc'), limit(maxRows));
     const snap = await getDocs(q);
-    const rows = snap.docs.map((d) => {
-      const data = d.data();
-      const createdAtMs = data.createdAt?.toMillis
-        ? data.createdAt.toMillis()
-        : data.processingDate
-        ? new Date(data.processingDate).getTime()
-        : Date.now();
-      return {
-        id: d.id,
-        ...data,
-        createdAtMs,
-      };
-    });
-
+    const rows = mapSnapshotDocs(snap.docs);
     setCachedOperations(uid, rows);
     return rows;
   })().finally(() => {
@@ -186,8 +278,38 @@ export async function fetchUserOperations(uid, maxRows = 100) {
   return promise;
 }
 
-export async function deleteUserOperation(uid, operationId) {
+/**
+ * Real-time Firestore listener for cross-device Dashboard synchronization.
+ */
+export function subscribeUserOperations(uid, { onData, onError, maxRows = 250 } = {}) {
+  if (!isFirebaseConfigured || !db || !uid) return () => {};
+
+  const opsRef = collection(db, 'users', uid, 'operations');
+  const q = query(opsRef, orderBy('createdAt', 'desc'), limit(maxRows));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = mapSnapshotDocs(snap.docs);
+      setCachedOperations(uid, rows);
+      onData?.(rows);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+/**
+ * Delete both the Firebase Storage object (if present) and the Firestore history record.
+ */
+export async function deleteUserOperation(uid, operationId, storagePath = null) {
   if (!isFirebaseConfigured || !db || !uid || !operationId) return;
+
+  if (storagePath) {
+    await deleteCloudFile(storagePath);
+  }
+
   await deleteDoc(doc(db, 'users', uid, 'operations', operationId));
   const cached = getCachedOperations(uid);
   if (cached) {
@@ -203,6 +325,14 @@ export async function clearAllUserOperations(uid) {
   const opsRef = collection(db, 'users', uid, 'operations');
   const snap = await getDocs(opsRef);
   if (snap.empty) return 0;
+
+  // Clean up associated Storage objects first (best effort per item)
+  await Promise.allSettled(
+    snap.docs
+      .map((d) => d.data()?.storagePath)
+      .filter(Boolean)
+      .map((path) => deleteCloudFile(path))
+  );
 
   const batch = writeBatch(db);
   snap.docs.forEach((d) => batch.delete(d.ref));

@@ -25,7 +25,7 @@ import ProcessingProgressCard from './ProcessingProgressCard';
 import TargetSizeControl, { computeTargetBytes } from './TargetSizeControl';
 import QuotaStatusBar from './QuotaStatusBar';
 import { apiRequest } from '../services/api';
-import { saveProcessingHistory } from '../services/firestoreHistory';
+import { saveOperationWithCloudFile } from '../services/firestoreHistory';
 import {
   bundleBlobsAsZip,
   compressPdfClient,
@@ -204,6 +204,36 @@ export default function UploadSection({
     setZipAllUrl(null);
     setProgress(0);
     setErrorMsg('');
+  };
+
+  const uploadResultToCloud = async (targetUid, idx, item, opType) => {
+    if (!targetUid || !item?.blob) return;
+    setResults((prev) =>
+      prev.map((r, i) =>
+        i === idx ? { ...r, cloudStatus: 'uploading', cloudProgress: 0, cloudError: '' } : r
+      )
+    );
+    const cloudRes = await saveOperationWithCloudFile(
+      targetUid,
+      { ...item, operationType: opType },
+      (pct) => {
+        setResults((prev) =>
+          prev.map((r, i) => (i === idx ? { ...r, cloudProgress: pct } : r))
+        );
+      }
+    );
+    setResults((prev) =>
+      prev.map((r, i) =>
+        i === idx
+          ? {
+              ...r,
+              cloudStatus: cloudRes.ok ? 'saved' : 'failed',
+              cloudError: cloudRes.ok ? '' : cloudRes.error || 'Cloud save failed.',
+              storagePath: cloudRes.storagePath || null,
+            }
+          : r
+      )
+    );
   };
 
   const handleProcess = async () => {
@@ -406,27 +436,12 @@ export default function UploadSection({
       }
 
       if (user?.uid && successful.length > 0) {
-        // Save optional Firestore history in background so it never blocks completion UI
-        Promise.allSettled(
-          successful.map((item) => {
-            const inputExt = item.originalName?.includes('.')
-              ? item.originalName.split('.').pop().toUpperCase()
-              : 'FILE';
-            return saveProcessingHistory(user.uid, {
-              fileName: item.originalName,
-              processedName: item.processedName,
-              operationType: operation,
-              inputFormat: inputExt,
-              outputFormat: item.outputFormat,
-              originalSize: item.originalSize,
-              outputSize: item.finalSize,
-              savedBytes: Math.max(0, item.spaceSaved),
-              compressionPercentage: Math.max(0, item.percentage),
-              status: 'completed',
-              downloadUrl: null,
-            });
-          })
-        ).catch(() => {});
+        // Upload processed files to Firebase Storage & save Firestore history in background
+        processedFiles.forEach((item, idx) => {
+          if (!item.error && item.blob) {
+            uploadResultToCloud(user.uid, idx, item, operation);
+          }
+        });
       }
     } catch (err) {
       setErrorMsg(err.message || 'Processing failed.');
@@ -923,9 +938,35 @@ export default function UploadSection({
                             <span className="bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold px-1.5 py-0.5 rounded text-[10px]">
                               {res.outputFormat}
                             </span>
+                            {res.cloudStatus === 'uploading' && (
+                              <span className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 font-semibold px-1.5 py-0.5 rounded text-[10px]">
+                                <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                Uploading to Cloud ({res.cloudProgress ?? 0}%)
+                              </span>
+                            )}
+                            {res.cloudStatus === 'saved' && (
+                              <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-700 font-semibold px-1.5 py-0.5 rounded text-[10px]">
+                                <Cloud className="w-2.5 h-2.5" />
+                                Saved Permanently
+                              </span>
+                            )}
+                            {res.cloudStatus === 'failed' && (
+                              <button
+                                type="button"
+                                onClick={() => uploadResultToCloud(user?.uid, idx, res, operation)}
+                                title={res.cloudError}
+                                className="inline-flex items-center gap-1 bg-amber-100 hover:bg-amber-200 text-amber-800 font-semibold px-1.5 py-0.5 rounded text-[10px] cursor-pointer"
+                              >
+                                <RotateCcw className="w-2.5 h-2.5" />
+                                Cloud Save Failed • Retry
+                              </button>
+                            )}
                           </div>
                           {res.notice && (
                             <p className="text-[10.5px] text-amber-700 mt-0.5">{res.notice}</p>
+                          )}
+                          {res.cloudStatus === 'failed' && res.cloudError && (
+                            <p className="text-[10.5px] text-amber-700 mt-0.5">{res.cloudError}</p>
                           )}
                         </div>
 
@@ -960,7 +1001,17 @@ export default function UploadSection({
         isOpen={authModalOpen}
         pendingDownload={pendingDownload}
         onClose={closeAuthModal}
-        onAuthenticated={resumePendingDownload}
+        onAuthenticated={(saveToCloud, authUser) => {
+          resumePendingDownload(saveToCloud, authUser);
+          const uid = authUser?.uid || user?.uid;
+          if (saveToCloud && uid) {
+            results.forEach((item, idx) => {
+              if (!item.error && item.blob && item.cloudStatus !== 'saved') {
+                uploadResultToCloud(uid, idx, item, operation);
+              }
+            });
+          }
+        }}
       />
     </section>
   );

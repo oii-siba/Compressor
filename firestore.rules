@@ -7,8 +7,7 @@ service cloud.firestore {
 
       // User's private processing operations: users/{userId}/operations/{operationId}
       match /operations/{operationId} {
-        allow read, create, delete: if request.auth != null && request.auth.uid == userId;
-        allow update: if false;
+        allow read, create, update, delete: if request.auth != null && request.auth.uid == userId;
       }
     }
   }

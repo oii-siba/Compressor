@@ -13,7 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import DownloadAuthModal, { useDownloadGate } from './DownloadAuthModal';
 import ProcessingProgressCard from './ProcessingProgressCard';
 import QuotaStatusBar from './QuotaStatusBar';
-import { saveProcessingHistory } from '../services/firestoreHistory';
+import { saveOperationWithCloudFile } from '../services/firestoreHistory';
 import { createZipClient, formatBytes } from '../services/clientProcessor';
 
 async function readEntryFiles(entry, prefix = '') {
@@ -151,19 +151,12 @@ export default function ZipCreatorSection() {
       setResult(res);
       setCreating(false);
 
-      if (user?.uid) {
-        saveProcessingHistory(user.uid, {
-          fileName: res.originalName,
-          processedName: res.processedName,
-          operationType: 'compress',
+      if (user?.uid && res.blob) {
+        saveOperationWithCloudFile(user.uid, {
+          ...res,
+          operationType: 'compression',
           inputFormat: 'FILES',
           outputFormat: 'ZIP',
-          originalSize: res.originalSize,
-          outputSize: res.finalSize,
-          savedBytes: Math.max(0, res.spaceSaved),
-          compressionPercentage: Math.max(0, res.percentage),
-          status: 'completed',
-          downloadUrl: null,
         }).catch(() => {});
       }
     } catch (err) {

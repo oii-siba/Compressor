@@ -14,6 +14,7 @@ import {
 import PageShell from '../components/PageShell';
 import { useAuth } from '../context/AuthContext';
 import { deleteUserOperation, fetchUserOperations } from '../services/firestoreHistory';
+import { downloadCloudFile } from '../services/cloudStorage';
 import { getCachedOperations } from '../services/userCache';
 import { groupOperationsByFolder, SMART_FOLDERS } from '../utils/folderCategories';
 import { formatBytes } from '../utils/compressFile';
@@ -76,13 +77,13 @@ export default function FolderDetailPage() {
     });
   }, [folderData.files, searchQuery, sortBy]);
 
-  const handleDelete = async (e, id) => {
+  const handleDelete = async (e, item) => {
     e.stopPropagation();
     try {
-      await deleteUserOperation(user.uid, id);
-      setOperations((prev) => prev.filter((op) => op.id !== id));
-      if (detailItem?.id === id) setDetailItem(null);
-      setSuccessMsg('File record deleted from folder.');
+      await deleteUserOperation(user.uid, item.id, item.storagePath);
+      setOperations((prev) => prev.filter((op) => op.id !== item.id));
+      if (detailItem?.id === item.id) setDetailItem(null);
+      setSuccessMsg('File and record deleted permanently.');
       setTimeout(() => setSuccessMsg(''), 3000);
     } catch (err) {
       setError(err.message || 'Failed to delete file record.');
@@ -248,20 +249,20 @@ export default function FolderDetailPage() {
                     className="flex items-center gap-1.5"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {item.downloadUrl && (
-                      <a
-                        href={item.downloadUrl}
-                        download={item.processedName || item.fileName}
-                        className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg"
+                    {(item.storagePath || item.downloadUrl) && (
+                      <button
+                        type="button"
+                        onClick={() => downloadCloudFile(item).catch((err) => setError(err.message))}
+                        className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5 text-[#f24e1e]" />
                         <span>Download</span>
-                      </a>
+                      </button>
                     )}
 
                     <button
                       type="button"
-                      onClick={(e) => handleDelete(e, item.id)}
+                      onClick={(e) => handleDelete(e, item)}
                       aria-label={`Delete ${item.fileName}`}
                       className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg"
                     >
