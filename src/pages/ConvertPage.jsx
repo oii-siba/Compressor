@@ -114,6 +114,7 @@ export default function ConvertPage() {
 
   const [isDragging, setIsDragging] = useState(false);
   const [processing, setProcessing] = useState(false);
+  const [processStatus, setProcessStatus] = useState('idle');
   const [progress, setProgress] = useState(null);
   const [progressStage, setProgressStage] = useState('Preparing File');
   const [currentFileName, setCurrentFileName] = useState('');
@@ -228,6 +229,7 @@ export default function ConvertPage() {
     resultUrlsRef.current = [];
 
     setProcessing(true);
+    setProcessStatus('preparing');
     setProgress(files.length > 1 ? 0 : null);
     setProgressStage('Preparing File');
     setCurrentFileName(files[0]?.name || '');
@@ -457,8 +459,13 @@ export default function ConvertPage() {
 
       if (cancelRef.current) {
         setError('Conversion cancelled.');
+        setProcessing(false);
+        setProcessStatus('cancelled');
+        setResults(processed);
+        return;
       }
 
+      setProcessStatus('finalizing');
       setProgressStage('Finalizing');
       setResults(processed);
 
@@ -468,32 +475,41 @@ export default function ConvertPage() {
         resultUrlsRef.current.push(bundled.downloadUrl);
         setZipAllUrl(bundled);
       }
+
+      // Immediately transition UI out of active processing as soon as output Blobs are ready
+      setProcessing(false);
       if (successful.length > 0) {
         setProgressStage('Completed');
         setProgress(100);
+        setProcessStatus('completed');
+      } else {
+        setProcessStatus('error');
       }
 
-      if (user?.uid) {
-        for (const item of successful) {
-          const inputExt = item.originalName?.includes('.')
-            ? item.originalName.split('.').pop().toUpperCase()
-            : 'FILE';
-          await saveProcessingHistory(user.uid, {
-            fileName: item.originalName,
-            processedName: item.processedName,
-            operationType: 'convert',
-            inputFormat: inputExt,
-            outputFormat: item.outputFormat,
-            originalSize: item.originalSize,
-            outputSize: item.finalSize,
-            savedBytes: Math.max(0, (item.originalSize || 0) - (item.finalSize || 0)),
-            status: 'completed',
-            downloadUrl: null,
-          });
-        }
+      if (user?.uid && successful.length > 0) {
+        Promise.allSettled(
+          successful.map((item) => {
+            const inputExt = item.originalName?.includes('.')
+              ? item.originalName.split('.').pop().toUpperCase()
+              : 'FILE';
+            return saveProcessingHistory(user.uid, {
+              fileName: item.originalName,
+              processedName: item.processedName,
+              operationType: 'convert',
+              inputFormat: inputExt,
+              outputFormat: item.outputFormat,
+              originalSize: item.originalSize,
+              outputSize: item.finalSize,
+              savedBytes: Math.max(0, (item.originalSize || 0) - (item.finalSize || 0)),
+              status: 'completed',
+              downloadUrl: null,
+            });
+          })
+        ).catch(() => {});
       }
     } catch (err) {
       setError(err.message || 'Conversion failed.');
+      setProcessStatus('error');
     } finally {
       setProcessing(false);
     }
@@ -778,10 +794,11 @@ export default function ConvertPage() {
                   )}
                 </div>
 
-                {(processing || results.some((r) => !r.error)) && (
+                {(processing || processStatus === 'completed') && (
                   <ProcessingProgressCard
+                    status={processStatus}
                     isProcessing={processing}
-                    isCompleted={!processing && results.some((r) => !r.error)}
+                    isCompleted={processStatus === 'completed'}
                     operationType="convert"
                     progress={progress}
                     stage={progressStage}

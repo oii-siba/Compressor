@@ -149,9 +149,10 @@ export default function ZipCreatorSection() {
       const res = await createZipClient(selected, archiveName, (pct) => setProgress(pct));
       resultUrlRef.current = res.downloadUrl;
       setResult(res);
+      setCreating(false);
 
       if (user?.uid) {
-        await saveProcessingHistory(user.uid, {
+        saveProcessingHistory(user.uid, {
           fileName: res.originalName,
           processedName: res.processedName,
           operationType: 'compress',
@@ -163,7 +164,7 @@ export default function ZipCreatorSection() {
           compressionPercentage: Math.max(0, res.percentage),
           status: 'completed',
           downloadUrl: null,
-        });
+        }).catch(() => {});
       }
     } catch (err) {
       setError(err.message || 'Failed to create ZIP archive.');

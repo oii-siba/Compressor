@@ -142,12 +142,14 @@ export default function VideoCompressorSection() {
       });
       resultUrlRef.current = res.downloadUrl;
       setResult(res);
+      setProcessing(false);
+      setStatusInfo(null);
 
       if (user?.uid) {
         const inputExt = videoFile.name.includes('.')
           ? videoFile.name.split('.').pop().toUpperCase()
           : 'MP4';
-        await saveProcessingHistory(user.uid, {
+        saveProcessingHistory(user.uid, {
           fileName: res.originalName,
           processedName: res.processedName,
           operationType: 'compress',
@@ -159,7 +161,7 @@ export default function VideoCompressorSection() {
           compressionPercentage: res.compressionPercentage,
           status: 'completed',
           downloadUrl: null, // Privacy-first: local blob only, never stored on server
-        });
+        }).catch(() => {});
       }
     } catch (err) {
       setError(err.message || 'Video compression failed.');

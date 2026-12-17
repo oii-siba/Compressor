@@ -79,6 +79,7 @@ export default function UploadSection({
   const [targetSizeUnit, setTargetSizeUnit] = useState('MB');
 
   const [processing, setProcessing] = useState(false);
+  const [processStatus, setProcessStatus] = useState('idle');
   const [progress, setProgress] = useState(null);
   const [progressStage, setProgressStage] = useState('Preparing File');
   const [currentFileName, setCurrentFileName] = useState('');
@@ -216,6 +217,7 @@ export default function UploadSection({
     resultUrlsRef.current = [];
 
     setProcessing(true);
+    setProcessStatus('preparing');
     setProgress(selectedFiles.length > 1 ? 0 : null);
     setProgressStage('Preparing File');
     setCurrentFileName(selectedFiles[0]?.name || '');
@@ -352,8 +354,13 @@ export default function UploadSection({
 
       if (cancelRef.current) {
         setErrorMsg('Processing cancelled. Original files remain ready.');
+        setProcessing(false);
+        setProcessStatus('cancelled');
+        setResults(processedFiles);
+        return;
       }
 
+      setProcessStatus('finalizing');
       setProgressStage('Finalizing');
       setResults(processedFiles);
 
@@ -363,9 +370,15 @@ export default function UploadSection({
         resultUrlsRef.current.push(bundled.downloadUrl);
         setZipAllUrl(bundled);
       }
+
+      // Immediately transition UI out of active processing as soon as Blobs are ready
+      setProcessing(false);
       if (successful.length > 0) {
         setProgressStage('Completed');
         setProgress(100);
+        setProcessStatus('completed');
+      } else {
+        setProcessStatus('error');
       }
 
       if (settings.autoDownload && successful.length > 0) {
@@ -392,28 +405,32 @@ export default function UploadSection({
         }
       }
 
-      if (user?.uid) {
-        for (const item of successful) {
-          const inputExt = item.originalName?.includes('.')
-            ? item.originalName.split('.').pop().toUpperCase()
-            : 'FILE';
-          await saveProcessingHistory(user.uid, {
-            fileName: item.originalName,
-            processedName: item.processedName,
-            operationType: operation,
-            inputFormat: inputExt,
-            outputFormat: item.outputFormat,
-            originalSize: item.originalSize,
-            outputSize: item.finalSize,
-            savedBytes: Math.max(0, item.spaceSaved),
-            compressionPercentage: Math.max(0, item.percentage),
-            status: 'completed',
-            downloadUrl: null, // Local browser blob only
-          });
-        }
+      if (user?.uid && successful.length > 0) {
+        // Save optional Firestore history in background so it never blocks completion UI
+        Promise.allSettled(
+          successful.map((item) => {
+            const inputExt = item.originalName?.includes('.')
+              ? item.originalName.split('.').pop().toUpperCase()
+              : 'FILE';
+            return saveProcessingHistory(user.uid, {
+              fileName: item.originalName,
+              processedName: item.processedName,
+              operationType: operation,
+              inputFormat: inputExt,
+              outputFormat: item.outputFormat,
+              originalSize: item.originalSize,
+              outputSize: item.finalSize,
+              savedBytes: Math.max(0, item.spaceSaved),
+              compressionPercentage: Math.max(0, item.percentage),
+              status: 'completed',
+              downloadUrl: null,
+            });
+          })
+        ).catch(() => {});
       }
     } catch (err) {
       setErrorMsg(err.message || 'Processing failed.');
+      setProcessStatus('error');
     } finally {
       setProcessing(false);
     }
@@ -801,10 +818,11 @@ export default function UploadSection({
                 />
               )}
 
-              {(processing || results.some((r) => !r.error)) && (
+              {(processing || processStatus === 'completed') && (
                 <ProcessingProgressCard
+                  status={processStatus}
                   isProcessing={processing}
-                  isCompleted={!processing && results.some((r) => !r.error)}
+                  isCompleted={processStatus === 'completed'}
                   operationType={operation}
                   progress={progress}
                   stage={progressStage}

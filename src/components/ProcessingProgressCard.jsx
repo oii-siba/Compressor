@@ -5,6 +5,7 @@ import { formatBytes } from '../utils/compressFile';
 const STAGES = ['Preparing File', 'Reading File', 'Processing', 'Optimizing', 'Finalizing', 'Completed'];
 
 export default function ProcessingProgressCard({
+  status = null, // 'idle' | 'preparing' | 'processing' | 'finalizing' | 'completed' | 'cancelled' | 'error'
   isProcessing = false,
   isCompleted = false,
   operationType = 'compress',
@@ -16,10 +17,15 @@ export default function ProcessingProgressCard({
   summary = null,
   onCancel = null,
 }) {
-  if (!isProcessing && !isCompleted) return null;
+  const resolvedCompleted = status ? status === 'completed' : isCompleted;
+  const resolvedProcessing = status
+    ? status === 'preparing' || status === 'processing' || status === 'finalizing'
+    : isProcessing && !resolvedCompleted;
 
-  const isIndeterminate = isProcessing && (progress === null || progress === undefined);
-  const clampedPct = isCompleted
+  if (!resolvedProcessing && !resolvedCompleted) return null;
+
+  const isIndeterminate = resolvedProcessing && (progress === null || progress === undefined);
+  const clampedPct = resolvedCompleted
     ? 100
     : typeof progress === 'number'
       ? Math.max(0, Math.min(100, Math.round(progress)))
@@ -30,15 +36,15 @@ export default function ProcessingProgressCard({
   const strokeDashoffset =
     clampedPct !== null ? circumference - (clampedPct / 100) * circumference : circumference * 0.72;
 
-  const titleText = isCompleted
+  const titleText = resolvedCompleted
     ? operationType === 'convert'
-      ? 'Conversion Complete'
-      : 'Compression Complete'
+      ? 'Conversion Completed Successfully'
+      : 'Compression Completed Successfully'
     : operationType === 'convert'
       ? 'Converting Your File...'
       : 'Compressing Your File...';
 
-  const currentStageIndex = Math.max(0, STAGES.indexOf(isCompleted ? 'Completed' : stage));
+  const currentStageIndex = Math.max(0, STAGES.indexOf(resolvedCompleted ? 'Completed' : stage));
 
   return (
     <div
@@ -79,7 +85,7 @@ export default function ProcessingProgressCard({
               cy="40"
               r={radius}
               fill="none"
-              stroke={isCompleted ? 'url(#compressorSuccessGrad)' : 'url(#compressorProgressGrad)'}
+              stroke={resolvedCompleted ? 'url(#compressorSuccessGrad)' : 'url(#compressorProgressGrad)'}
               strokeWidth="6"
               strokeLinecap="round"
               strokeDasharray={circumference}
@@ -89,7 +95,7 @@ export default function ProcessingProgressCard({
           </svg>
 
           <div className="absolute inset-0 flex items-center justify-center">
-            {isCompleted ? (
+            {resolvedCompleted ? (
               <div className="w-11 h-11 rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600 animate-scale-in">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
@@ -108,7 +114,7 @@ export default function ProcessingProgressCard({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                {!isCompleted && (
+                {!resolvedCompleted && (
                   <Sparkles className="w-4 h-4 text-[#F4511E] shrink-0 animate-pulse" />
                 )}
                 <h3 className="text-sm sm:text-[15px] font-bold text-slate-900 dark:text-white truncate">
@@ -119,10 +125,10 @@ export default function ProcessingProgressCard({
               <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                 <span
                   className={`font-semibold ${
-                    isCompleted ? 'text-emerald-600 dark:text-emerald-400' : 'text-[#F4511E]'
+                    resolvedCompleted ? 'text-emerald-600 dark:text-emerald-400' : 'text-[#F4511E]'
                   }`}
                 >
-                  {isCompleted ? 'Completed' : stage}
+                  {resolvedCompleted ? 'Completed' : stage}
                 </span>
                 {currentFileName && (
                   <>
@@ -143,7 +149,7 @@ export default function ProcessingProgressCard({
               </div>
             </div>
 
-            {isProcessing && onCancel && (
+            {resolvedProcessing && onCancel && (
               <button
                 type="button"
                 onClick={onCancel}
@@ -162,13 +168,13 @@ export default function ProcessingProgressCard({
             ) : (
               <div
                 className={`h-full rounded-full transition-[width] duration-300 ease-out relative overflow-hidden ${
-                  isCompleted
+                  resolvedCompleted
                     ? 'bg-gradient-to-r from-emerald-500 to-emerald-600'
                     : 'bg-gradient-to-r from-[#FF6D00] via-[#F4511E] to-[#9333EA]'
                 }`}
                 style={{ width: `${clampedPct ?? 0}%` }}
               >
-                {!isCompleted && (
+                {!resolvedCompleted && (
                   <span className="progress-shimmer absolute inset-0 pointer-events-none" />
                 )}
               </div>
@@ -179,13 +185,13 @@ export default function ProcessingProgressCard({
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {STAGES.map((label, idx) => {
               const active = idx === currentStageIndex;
-              const passed = idx < currentStageIndex || isCompleted;
+              const passed = idx < currentStageIndex || resolvedCompleted;
               return (
                 <span
                   key={label}
                   className={`text-[10px] font-semibold px-2 py-0.5 rounded-full transition-colors ${
                     active
-                      ? isCompleted
+                      ? resolvedCompleted
                         ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
                         : 'bg-orange-100 text-[#F4511E] dark:bg-orange-950/50'
                       : passed
@@ -200,7 +206,7 @@ export default function ProcessingProgressCard({
           </div>
 
           {/* Batch Completion Summary */}
-          {isCompleted && summary && (
+          {resolvedCompleted && summary && (
             <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
               <span className="text-slate-500 dark:text-slate-400">
                 Original: <strong className="text-slate-800 dark:text-slate-100">{formatBytes(summary.totalOriginalSize)}</strong>
@@ -218,7 +224,7 @@ export default function ProcessingProgressCard({
           )}
 
           {/* Individual File Progress for Multi-File Batches */}
-          {fileStatuses.length > 1 && isProcessing && (
+          {fileStatuses.length > 1 && resolvedProcessing && (
             <ul className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1.5 max-h-[120px] overflow-y-auto pr-1">
               {fileStatuses.map((item, idx) => (
                 <li
