@@ -139,6 +139,7 @@ router.get('/status', (req, res) => {
   const google = getGoogleConfig(req);
   const dropbox = getDropboxConfig(req);
   res.json({
+    environment: process.env.VERCEL ? 'vercel' : 'local',
     googleDrive: google.configured,
     dropbox: dropbox.configured,
     redirectUris: {
@@ -149,6 +150,17 @@ router.get('/status', (req, res) => {
       googleDrive: google.missing,
       dropbox: dropbox.missing,
     },
+    ...(!google.configured || !dropbox.configured
+      ? {
+          setupInstructions: {
+            note: 'Add the missing server-side variables in Vercel Project Settings -> Environment Variables (or local .env) and redeploy.',
+            requiredVariables: [
+              ...google.missing,
+              ...dropbox.missing,
+            ],
+          },
+        }
+      : {}),
   });
 });
 
