@@ -236,6 +236,77 @@ export async function processImageClient(file, options = {}) {
   };
 }
 
+async function optimizeEmbeddedPdfJpegs(pdfDoc, { maxImageDim = 1600, jpegQuality = 0.7 } = {}) {
+  const { PDFName, PDFRawStream, PDFNumber } = await import('pdf-lib');
+  const entries = pdfDoc.context.enumerateIndirectObjects();
+  let optimizedCount = 0;
+
+  for (const [ref, obj] of entries) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    const dict = obj.dict;
+    if (!dict || dict.get(PDFName.of('Subtype')) !== PDFName.of('Image')) continue;
+
+    const filter = dict.get(PDFName.of('Filter'));
+    if (filter !== PDFName.of('DCTDecode')) continue;
+
+    const rawBytes = obj.contents;
+    if (!rawBytes || rawBytes.length < 4096) continue;
+
+    try {
+      const srcBlob = new Blob([rawBytes], { type: 'image/jpeg' });
+      const img = await loadImageElement(srcBlob);
+      const origW = img.naturalWidth || img.width;
+      const origH = img.naturalHeight || img.height;
+      if (!origW || !origH) continue;
+
+      const hasMask = Boolean(dict.get(PDFName.of('SMask')) || dict.get(PDFName.of('Mask')));
+      let targetW = origW;
+      let targetH = origH;
+
+      // Preserve exact pixel dimensions if an alpha/stencil mask is attached
+      if (!hasMask && maxImageDim && Math.max(origW, origH) > maxImageDim) {
+        const scale = maxImageDim / Math.max(origW, origH);
+        targetW = Math.max(1, Math.round(origW * scale));
+        targetH = Math.max(1, Math.round(origH * scale));
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, targetW, targetH);
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      const reencodedBlob = await new Promise((resolve) =>
+        canvas.toBlob(resolve, 'image/jpeg', jpegQuality)
+      );
+      canvas.width = 0;
+      canvas.height = 0;
+
+      if (!reencodedBlob || reencodedBlob.size >= rawBytes.length) continue;
+
+      const newBytes = new Uint8Array(await reencodedBlob.arrayBuffer());
+      const newDict = dict.clone(pdfDoc.context);
+      newDict.set(PDFName.of('Width'), PDFNumber.of(targetW));
+      newDict.set(PDFName.of('Height'), PDFNumber.of(targetH));
+      newDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceRGB'));
+      newDict.set(PDFName.of('BitsPerComponent'), PDFNumber.of(8));
+      newDict.set(PDFName.of('Filter'), PDFName.of('DCTDecode'));
+      newDict.set(PDFName.of('Length'), PDFNumber.of(newBytes.length));
+      newDict.delete(PDFName.of('DecodeParms'));
+      newDict.delete(PDFName.of('Decode'));
+
+      pdfDoc.context.assign(ref, PDFRawStream.of(newDict, newBytes));
+      optimizedCount += 1;
+    } catch {
+      // Skip unreadable embedded image stream and preserve original
+    }
+  }
+
+  return optimizedCount;
+}
+
 export async function compressPdfClient(file, options = {}) {
   if (file.size === 0) {
     throw new Error(`${file.name} is empty (0 bytes).`);
@@ -260,6 +331,18 @@ export async function compressPdfClient(file, options = {}) {
     pdfDoc.setCreator('Compressor');
   }
 
+  const level = options.compressionLevel || 'balanced';
+  const targetBytes =
+    options.targetBytes && Number(options.targetBytes) > 0 ? Number(options.targetBytes) : null;
+
+  // Stage 1: In-place optimization of embedded JPEG streams (preserves selectable text, vectors & hyperlinks)
+  const stage1MaxDim = targetBytes ? 1280 : level === 'high' ? 1200 : level === 'low' ? 2000 : 1600;
+  const stage1Quality = targetBytes ? 0.58 : level === 'high' ? 0.55 : level === 'low' ? 0.82 : 0.7;
+  await optimizeEmbeddedPdfJpegs(pdfDoc, {
+    maxImageDim: stage1MaxDim,
+    jpegQuality: stage1Quality,
+  });
+
   const compressedBytes = await pdfDoc.save({
     useObjectStreams: true,
     addDefaultPage: false,
@@ -267,17 +350,16 @@ export async function compressPdfClient(file, options = {}) {
 
   let blob = new Blob([compressedBytes], { type: 'application/pdf' });
   const baseName = file.name.replace(/\.pdf$/i, '');
-
-  const targetBytes =
-    options.targetBytes && Number(options.targetBytes) > 0 ? Number(options.targetBytes) : null;
-
   let notice = null;
-
   let pdfRasterNotice = null;
 
-  // If a target size is set and lossless stream optimization is still too large,
-  // attempt progressive page-image optimization via pdfjs-dist + pdf-lib.
-  if (targetBytes && blob.size > targetBytes) {
+  // Stage 2: If targetBytes is set and Stage 1 is still larger (or high compression on a scanned/FlateDecode PDF),
+  // perform adaptive page-image optimization via pdfjs-dist + pdf-lib.
+  const shouldRunStage2 =
+    (targetBytes && blob.size > targetBytes) ||
+    (!targetBytes && level === 'high' && blob.size > file.size * 0.92 && file.size > 200 * 1024);
+
+  if (shouldRunStage2) {
     try {
       const pdfjsLib = await import('pdfjs-dist');
       pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -287,15 +369,17 @@ export async function compressPdfClient(file, options = {}) {
 
       const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(bytes.slice(0)) });
       const srcPdf = await loadingTask.promise;
-      const attempts = [
-        { scale: 1.4, quality: 0.72 },
-        { scale: 1.1, quality: 0.55 },
-        { scale: 0.85, quality: 0.42 },
-        { scale: 0.65, quality: 0.32 },
-        { scale: 0.5, quality: 0.24 },
-        { scale: 0.38, quality: 0.18 },
-        { scale: 0.28, quality: 0.13 },
-      ];
+      const attempts = targetBytes
+        ? [
+            { scale: 1.4, quality: 0.72 },
+            { scale: 1.1, quality: 0.55 },
+            { scale: 0.85, quality: 0.42 },
+            { scale: 0.65, quality: 0.32 },
+            { scale: 0.5, quality: 0.24 },
+            { scale: 0.38, quality: 0.18 },
+            { scale: 0.28, quality: 0.13 },
+          ]
+        : [{ scale: 1.35, quality: 0.7 }];
 
       let bestBlob = blob;
       for (const attempt of attempts) {
@@ -304,7 +388,6 @@ export async function compressPdfClient(file, options = {}) {
           const page = await srcPdf.getPage(p);
           const baseViewport = page.getViewport({ scale: 1 });
           const maxDim = Math.max(baseViewport.width, baseViewport.height) || 1;
-          // Ensure rendered page never drops below 180px on its longest side
           const minScale = Math.min(1, 180 / maxDim);
           const effectiveScale = Math.max(minScale, attempt.scale);
           const viewport = page.getViewport({ scale: effectiveScale });
@@ -336,18 +419,29 @@ export async function compressPdfClient(file, options = {}) {
 
         const outBytes = await outDoc.save({ useObjectStreams: true, addDefaultPage: false });
         const candidateBlob = new Blob([outBytes], { type: 'application/pdf' });
-        if (candidateBlob.size < bestBlob.size) {
+        if (targetBytes) {
+          if (candidateBlob.size < bestBlob.size) {
+            bestBlob = candidateBlob;
+          }
+          if (bestBlob.size <= targetBytes) {
+            break;
+          }
+        } else if (candidateBlob.size < bestBlob.size * 0.85) {
           bestBlob = candidateBlob;
-        }
-        if (bestBlob.size <= targetBytes) {
-          break;
         }
       }
       await srcPdf.destroy();
       blob = bestBlob;
     } catch (pdfErr) {
-      pdfRasterNotice = `PDF stream optimization completed (${formatBytes(blob.size)}), but deep page re-encoding was unavailable (${pdfErr?.message || 'worker error'}).`;
+      if (targetBytes) {
+        pdfRasterNotice = `PDF stream optimization completed (${formatBytes(blob.size)}), but deep page re-encoding was unavailable (${pdfErr?.message || 'worker error'}).`;
+      }
     }
+  }
+
+  // Never return a larger PDF than the original if it's already maximally optimized
+  if (blob.size > file.size) {
+    blob = new Blob([bytes], { type: 'application/pdf' });
   }
 
   const stats = computeStats(file.size, blob.size);
@@ -355,7 +449,7 @@ export async function compressPdfClient(file, options = {}) {
   if (pdfRasterNotice) {
     notice = pdfRasterNotice;
   } else if (targetBytes && blob.size > targetBytes) {
-    notice = `Target Not Achieved: PDF optimized to ${formatBytes(blob.size)}, which is the closest valid output for the ${formatBytes(targetBytes)} target.`;
+    notice = `Target Not Achieved: PDF optimized to ${formatBytes(blob.size)}, which is the closest valid output without unacceptable quality loss (requested ${formatBytes(targetBytes)}).`;
   } else if (!targetBytes && stats.percentage <= 1) {
     notice = 'This PDF is already well-optimized; searchable text and structure were preserved.';
   }
