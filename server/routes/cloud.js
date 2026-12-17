@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
+import { PUBLIC_CLOUD_CONFIG } from '../config/cloudConfig.js';
 
 const router = express.Router();
 
@@ -75,7 +76,7 @@ function unsealCloudSession(token, expectedProvider) {
 }
 
 function getGoogleConfig(req) {
-  const clientId = (process.env.GOOGLE_DRIVE_CLIENT_ID || '').trim();
+  const clientId = (process.env.GOOGLE_DRIVE_CLIENT_ID || PUBLIC_CLOUD_CONFIG.googleDriveClientId || '').trim();
   const clientSecret = (process.env.GOOGLE_DRIVE_CLIENT_SECRET || '').trim();
   const redirectUri = (
     process.env.GOOGLE_DRIVE_REDIRECT_URI ||
@@ -89,17 +90,22 @@ function getGoogleConfig(req) {
 }
 
 function getDropboxConfig(req) {
-  const appKey = (process.env.DROPBOX_APP_KEY || '').trim();
+  const appKey = (process.env.DROPBOX_APP_KEY || PUBLIC_CLOUD_CONFIG.dropboxAppKey || '').trim();
   const appSecret = (process.env.DROPBOX_APP_SECRET || '').trim();
   const redirectUri = (
     process.env.DROPBOX_REDIRECT_URI ||
     (req ? `${getBaseUrl(req)}/api/cloud/dropbox/callback` : '')
   ).trim();
-  const missing = [
-    !appKey && 'DROPBOX_APP_KEY',
-    !appSecret && 'DROPBOX_APP_SECRET',
-  ].filter(Boolean);
-  return { appKey, appSecret, redirectUri, missing, configured: missing.length === 0 };
+  // Dropbox supports OAuth 2.0 Authorization Code + PKCE (S256) securely without DROPBOX_APP_SECRET
+  const missing = [!appKey && 'DROPBOX_APP_KEY'].filter(Boolean);
+  return {
+    appKey,
+    appSecret,
+    redirectUri,
+    missing,
+    usesPkce: !appSecret,
+    configured: missing.length === 0,
+  };
 }
 
 function getBaseUrl(req) {
@@ -381,14 +387,22 @@ router.get('/dropbox/auth-url', (req, res) => {
   const { appKey, redirectUri, missing, configured } = getDropboxConfig(req);
   if (!configured) {
     return res.status(503).json({
-      error: `Dropbox OAuth is not configured on the server. Missing: ${missing.join(', ')}.`,
+      error: `Dropbox OAuth is not configured. Missing public App Key: ${missing.join(', ')}.`,
       code: 'PROVIDER_NOT_CONFIGURED',
       missing,
       redirectUri,
     });
   }
 
-  const state = createSignedState({ provider: 'dropbox', redirectUri });
+  // Generate PKCE code_verifier & S256 code_challenge; seal codeVerifier inside encrypted state
+  const codeVerifier = crypto.randomBytes(32).toString('base64url');
+  const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+  const state = sealCloudSession({
+    provider: 'dropbox',
+    redirectUri,
+    codeVerifier,
+    exp: Date.now() + STATE_TTL_MS,
+  });
 
   const params = new URLSearchParams({
     client_id: appKey,
@@ -396,6 +410,8 @@ router.get('/dropbox/auth-url', (req, res) => {
     response_type: 'code',
     token_access_type: 'online',
     scope: 'files.metadata.read files.content.read',
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
     state,
   });
 
@@ -418,7 +434,7 @@ router.get('/dropbox/callback', async (req, res) => {
     );
   }
 
-  const pending = verifySignedState(String(state || ''), 'dropbox');
+  const pending = unsealCloudSession(String(state || ''), 'dropbox');
   if (!pending || !code) {
     return res.status(400).send(
       renderPopupCallbackHtml({
@@ -429,28 +445,33 @@ router.get('/dropbox/callback', async (req, res) => {
     );
   }
 
-  const { appKey, appSecret, configured } = getDropboxConfig();
+  const { appKey, appSecret, configured } = getDropboxConfig(req);
   if (!configured) {
     return res.status(503).send(
       renderPopupCallbackHtml({
         type: 'COMPRESSOR_CLOUD_AUTH',
         provider: 'dropbox',
-        error: 'Dropbox OAuth credentials are not configured on the server.',
+        error: 'Dropbox App Key is not configured on the server.',
       })
     );
   }
 
   try {
+    const tokenParams = new URLSearchParams({
+      code: String(code),
+      grant_type: 'authorization_code',
+      client_id: appKey,
+      redirect_uri: pending.redirectUri,
+      code_verifier: pending.codeVerifier,
+    });
+    if (appSecret) {
+      tokenParams.set('client_secret', appSecret);
+    }
+
     const tokenRes = await fetch('https://api.dropboxapi.com/oauth2/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code: String(code),
-        grant_type: 'authorization_code',
-        client_id: appKey,
-        client_secret: appSecret,
-        redirect_uri: pending.redirectUri,
-      }),
+      body: tokenParams,
     });
     const tokenData = await tokenRes.json().catch(() => ({}));
     if (!tokenRes.ok || !tokenData.access_token) {
