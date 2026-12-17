@@ -18,6 +18,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { auth } from '../config/firebase';
 import { useSettings } from '../context/SettingsContext';
 import DownloadAuthModal, { useDownloadGate } from './DownloadAuthModal';
 import CloudImportModal from './CloudImportModal';
@@ -435,13 +436,16 @@ export default function UploadSection({
         }
       }
 
-      if (user?.uid && successful.length > 0) {
-        // Upload processed files to Firebase Storage & save Firestore history in background
-        processedFiles.forEach((item, idx) => {
-          if (!item.error && item.blob) {
-            uploadResultToCloud(user.uid, idx, item, operation);
-          }
-        });
+      const activeUid = user?.uid || auth?.currentUser?.uid;
+      if (activeUid && successful.length > 0) {
+        // Upload processed files to Firebase Storage & save Firestore history
+        await Promise.all(
+          processedFiles.map((item, idx) =>
+            !item.error && item.blob
+              ? uploadResultToCloud(activeUid, idx, item, operation)
+              : Promise.resolve()
+          )
+        );
       }
     } catch (err) {
       setErrorMsg(err.message || 'Processing failed.');
@@ -1003,7 +1007,7 @@ export default function UploadSection({
         onClose={closeAuthModal}
         onAuthenticated={(saveToCloud, authUser) => {
           resumePendingDownload(saveToCloud, authUser);
-          const uid = authUser?.uid || user?.uid;
+          const uid = authUser?.uid || authUser?.user?.uid || auth?.currentUser?.uid || user?.uid;
           if (saveToCloud && uid) {
             results.forEach((item, idx) => {
               if (!item.error && item.blob && item.cloudStatus !== 'saved') {

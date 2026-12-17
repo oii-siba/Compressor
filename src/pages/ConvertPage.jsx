@@ -517,12 +517,15 @@ export default function ConvertPage() {
         setProcessStatus('error');
       }
 
-      if (user?.uid && successful.length > 0) {
-        processed.forEach((item, idx) => {
-          if (!item.error && item.blob) {
-            uploadConvertedToCloud(user.uid, idx, item);
-          }
-        });
+      const activeUid = user?.uid || auth?.currentUser?.uid;
+      if (activeUid && successful.length > 0) {
+        await Promise.all(
+          processed.map((item, idx) =>
+            !item.error && item.blob
+              ? uploadConvertedToCloud(activeUid, idx, item)
+              : Promise.resolve()
+          )
+        );
       }
     } catch (err) {
       setError(err.message || 'Conversion failed.');
@@ -979,7 +982,7 @@ export default function ConvertPage() {
         onClose={closeAuthModal}
         onAuthenticated={(saveToCloud, authUser) => {
           resumePendingDownload(saveToCloud, authUser);
-          const uid = authUser?.uid || user?.uid;
+          const uid = authUser?.uid || authUser?.user?.uid || auth?.currentUser?.uid || user?.uid;
           if (saveToCloud && uid) {
             results.forEach((item, idx) => {
               if (!item.error && item.blob && item.cloudStatus !== 'saved') {

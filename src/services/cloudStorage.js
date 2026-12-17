@@ -61,22 +61,65 @@ export async function uploadProcessedFileToCloud(
       },
     });
 
+    const INACTIVITY_TIMEOUT_MS = 20000;
+    let settled = false;
+    let lastTransferred = -1;
+    let timeoutId = null;
+
+    const clearTimer = () => {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+    };
+
+    const resetTimer = () => {
+      clearTimer();
+      timeoutId = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try {
+          task.cancel();
+        } catch {
+          // Ignore cancel error
+        }
+        reject(
+          new Error(
+            'Firebase Storage upload timed out. Ensure Firebase Storage is enabled in Firebase Console and storage.rules are published.'
+          )
+        );
+      }, INACTIVITY_TIMEOUT_MS);
+    };
+
+    resetTimer();
+
     task.on(
       'state_changed',
       (snapshot) => {
+        if (snapshot.bytesTransferred !== lastTransferred) {
+          lastTransferred = snapshot.bytesTransferred;
+          resetTimer();
+        }
         if (snapshot.totalBytes > 0 && onProgress) {
           const pct = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
           onProgress(pct);
         }
       },
       (err) => {
+        clearTimer();
+        if (settled) return;
+        settled = true;
         reject(new Error(mapStorageError(err)));
       },
       async () => {
+        clearTimer();
+        if (settled) return;
         try {
           const downloadUrl = await getDownloadURL(task.snapshot.ref);
+          settled = true;
           resolve({ storagePath, downloadUrl });
         } catch (err) {
+          settled = true;
           reject(new Error(mapStorageError(err)));
         }
       }

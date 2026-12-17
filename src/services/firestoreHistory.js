@@ -138,6 +138,7 @@ export async function saveProcessingHistory(uid, record) {
     storagePath: record.storagePath || null,
     mimeType: record.mimeType || 'application/octet-stream',
     cloudSaved: Boolean(record.storagePath),
+    cloudError: record.cloudError || null,
     status: 'completed',
     downloadUrl: record.downloadUrl || null,
     processingDate: nowIso,
@@ -177,6 +178,27 @@ export async function saveOperationWithCloudFile(uid, item, onUploadProgress) {
   const processedName = item.processedName || item.originalName || 'processed-file';
   const mimeType = item.mimeType || item.blob.type || 'application/octet-stream';
 
+  const inputExt = item.originalName?.includes('.')
+    ? item.originalName.split('.').pop().toUpperCase()
+    : item.inputFormat || 'FILE';
+
+  const baseRecord = {
+    operationId,
+    fileName: item.originalName || processedName,
+    processedName,
+    operationType: item.operationType || 'compression',
+    inputFormat: inputExt,
+    outputFormat: item.outputFormat || 'FILE',
+    originalSize: item.originalSize || 0,
+    outputSize: item.finalSize ?? item.outputSize ?? item.blob.size,
+    savedBytes:
+      item.spaceSaved ??
+      Math.max(0, (item.originalSize || 0) - (item.finalSize || item.blob.size)),
+    compressionPercentage: item.percentage ?? item.compressionPercentage ?? 0,
+    mimeType,
+    status: 'completed',
+  };
+
   let uploaded = null;
   try {
     uploaded = await uploadProcessedFileToCloud(
@@ -188,32 +210,29 @@ export async function saveOperationWithCloudFile(uid, item, onUploadProgress) {
       onUploadProgress
     );
   } catch (uploadErr) {
+    const uploadMsg = uploadErr?.message || 'Cloud file upload failed.';
+    // Still record the operation metadata in Firestore so it appears in Dashboard history
+    // (marked cloudSaved: false / History Only) instead of disappearing completely.
+    const fallbackHistory = await saveProcessingHistory(uid, {
+      ...baseRecord,
+      storagePath: null,
+      downloadUrl: null,
+      cloudError: uploadMsg,
+    });
     return {
       ok: false,
+      partialHistorySaved: Boolean(fallbackHistory?.ok),
+      id: fallbackHistory?.ok ? operationId : null,
       stage: 'storage',
-      error: uploadErr?.message || 'Cloud file upload failed.',
+      error: uploadMsg,
     };
   }
 
-  const inputExt = item.originalName?.includes('.')
-    ? item.originalName.split('.').pop().toUpperCase()
-    : item.inputFormat || 'FILE';
-
   const historyRes = await saveProcessingHistory(uid, {
-    operationId,
-    fileName: item.originalName || processedName,
-    processedName,
-    operationType: item.operationType || 'compression',
-    inputFormat: inputExt,
-    outputFormat: item.outputFormat || 'FILE',
-    originalSize: item.originalSize || 0,
-    outputSize: item.finalSize ?? item.outputSize ?? item.blob.size,
-    savedBytes: item.spaceSaved ?? Math.max(0, (item.originalSize || 0) - (item.finalSize || item.blob.size)),
-    compressionPercentage: item.percentage ?? item.compressionPercentage ?? 0,
+    ...baseRecord,
     storagePath: uploaded.storagePath,
-    mimeType,
     downloadUrl: uploaded.downloadUrl,
-    status: 'completed',
+    cloudError: null,
   });
 
   if (!historyRes.ok) {
