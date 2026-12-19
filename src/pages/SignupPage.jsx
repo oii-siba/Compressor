@@ -19,7 +19,13 @@ function getStrength(password) {
 }
 
 export default function SignupPage() {
-  const { register, loginWithGoogle, isFirebaseConfigured, authRedirectError } = useAuth();
+  const {
+    register,
+    loginWithGoogle,
+    isFirebaseConfigured,
+    authRedirectError,
+    pendingGoogleLink,
+  } = useAuth();
   const navigate = useNavigate();
 
   const [name, setName] = useState('');
@@ -108,8 +114,18 @@ export default function SignupPage() {
             )}
 
             {(error || authRedirectError) && (
-              <div className="mb-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3.5 py-2.5 text-xs font-medium text-red-600 dark:text-red-300">
-                {error || authRedirectError}
+              <div className="mb-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3.5 py-2.5 text-xs font-medium text-red-600 dark:text-red-300 space-y-1.5">
+                <p>{error || authRedirectError}</p>
+                {pendingGoogleLink && (
+                  <p>
+                    <Link
+                      to="/login"
+                      className="font-semibold underline text-[#f24e1e] hover:text-[#d93d0e]"
+                    >
+                      Sign in with your existing password to link Google →
+                    </Link>
+                  </p>
+                )}
               </div>
             )}
 

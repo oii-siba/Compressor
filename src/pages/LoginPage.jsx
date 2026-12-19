@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Loader2, Lock, LogIn, Mail } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import NeumorphicLock3D from '../components/NeumorphicLock3D';
@@ -11,9 +11,17 @@ export default function LoginPage() {
     loginWithGoogle,
     isFirebaseConfigured,
     authRedirectError,
+    pendingGoogleLink,
+    linkPendingGoogleWithPassword,
+    clearPendingGoogleLink,
     setHoldAuthRedirect,
   } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const intendedPath =
+    location.state?.from && location.state.from !== '/login'
+      ? location.state.from
+      : '/dashboard';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -62,6 +70,12 @@ export default function LoginPage() {
     }, delayMs);
   };
 
+  useEffect(() => {
+    if (pendingGoogleLink?.email && !email) {
+      setEmail(pendingGoogleLink.email);
+    }
+  }, [pendingGoogleLink, email]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (loading || lockStatus === 'unlocked') return;
@@ -81,8 +95,13 @@ export default function LoginPage() {
     setHoldAuthRedirect(true);
 
     try {
+      if (pendingGoogleLink) {
+        await linkPendingGoogleWithPassword(email, password);
+        playUnlockThenNavigate(intendedPath);
+        return;
+      }
       const loggedInUser = await login(email, password, remember);
-      const destination = loggedInUser?.emailVerified ? '/dashboard' : '/verify-email';
+      const destination = loggedInUser?.emailVerified ? intendedPath : '/verify-email';
       playUnlockThenNavigate(destination);
     } catch (err) {
       triggerErrorState(err.message || 'Sign in failed.');
@@ -104,7 +123,7 @@ export default function LoginPage() {
         return;
       }
       if (res) {
-        playUnlockThenNavigate('/dashboard');
+        playUnlockThenNavigate(intendedPath);
       } else {
         setHoldAuthRedirect(false);
         setLockStatus('idle');
@@ -163,9 +182,24 @@ export default function LoginPage() {
               {(error || authRedirectError) && (
                 <div
                   role="alert"
-                  className="mb-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3.5 py-2.5 text-xs font-medium text-red-600 dark:text-red-300"
+                  className="mb-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 px-3.5 py-2.5 text-xs font-medium text-red-600 dark:text-red-300 space-y-1.5"
                 >
-                  {error || authRedirectError}
+                  <p>{error || authRedirectError}</p>
+                  {pendingGoogleLink && (
+                    <div className="pt-1 text-[11px] text-amber-800 dark:text-amber-300 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        Enter your existing password below and click Sign In to verify ownership and link Google
+                        {pendingGoogleLink.email ? ` to ${pendingGoogleLink.email}` : ''}.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={clearPendingGoogleLink}
+                        className="underline font-semibold hover:opacity-80"
+                      >
+                        Cancel linking
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

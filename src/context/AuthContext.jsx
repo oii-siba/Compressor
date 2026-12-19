@@ -13,6 +13,7 @@ import {
   updateProfile as firebaseUpdateProfile,
   updatePassword,
   GoogleAuthProvider,
+  linkWithCredential,
   setPersistence,
   browserLocalPersistence,
   browserSessionPersistence,
@@ -66,6 +67,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
   const [authRedirectError, setAuthRedirectError] = useState(null);
+  const [pendingGoogleLink, setPendingGoogleLink] = useState(null);
   const [holdAuthRedirect, setHoldAuthRedirect] = useState(false);
   const [loading, setLoading] = useState(true);
   const googleInFlightRef = useRef(false);
@@ -101,6 +103,13 @@ export function AuthProvider({ children }) {
       })
       .catch((err) => {
         console.error('[AuthDiag] getRedirectResult error:', err?.code || err?.message);
+        if (err?.code === 'auth/account-exists-with-different-credential') {
+          const pendingCred = GoogleAuthProvider.credentialFromError(err);
+          const conflictEmail = err?.customData?.email || '';
+          if (pendingCred) {
+            setPendingGoogleLink({ email: conflictEmail, credential: pendingCred });
+          }
+        }
         if (err?.code && err.code !== 'auth/no-current-user') {
           setAuthRedirectError(mapFirebaseError(err));
         }
@@ -232,6 +241,7 @@ export function AuthProvider({ children }) {
     if (googleInFlightRef.current) return null;
     googleInFlightRef.current = true;
     setAuthRedirectError(null);
+    setPendingGoogleLink(null);
     console.info('[AuthDiag] Starting Google signInWithPopup');
     try {
       const cred = await signInWithPopup(auth, googleProvider);
@@ -261,6 +271,13 @@ export function AuthProvider({ children }) {
     } catch (err) {
       const code = err?.code || '';
       console.error('[AuthDiag] Google sign-in error:', code || err?.message);
+      if (code === 'auth/account-exists-with-different-credential') {
+        const pendingCred = GoogleAuthProvider.credentialFromError(err);
+        const conflictEmail = err?.customData?.email || '';
+        if (pendingCred) {
+          setPendingGoogleLink({ email: conflictEmail, credential: pendingCred });
+        }
+      }
       if (
         code === 'auth/popup-blocked' ||
         code === 'auth/operation-not-supported-in-this-environment' ||
@@ -274,6 +291,41 @@ export function AuthProvider({ children }) {
     } finally {
       googleInFlightRef.current = false;
     }
+  };
+
+  const linkPendingGoogleWithPassword = async (email, password) => {
+    requireConfigured();
+    if (!pendingGoogleLink?.credential) {
+      throw new Error('No pending Google credential to link. Please try Google Sign-In again.');
+    }
+    const targetEmail = (email || pendingGoogleLink.email || '').trim();
+    if (!targetEmail || !password) {
+      throw new Error('Please enter your email and existing password to link your Google account.');
+    }
+    try {
+      const cred = await signInWithEmailAndPassword(auth, targetEmail, password);
+      await linkWithCredential(cred.user, pendingGoogleLink.credential);
+      await cred.user.reload().catch(() => {});
+      setPendingGoogleLink(null);
+      setAuthRedirectError(null);
+      setUser({
+        uid: cred.user.uid,
+        email: cred.user.email,
+        name: cred.user.displayName || cred.user.email?.split('@')[0] || 'User',
+        emailVerified: true,
+        photoURL: cred.user.photoURL,
+        raw: cred.user,
+      });
+      ensureUserDocument(cred.user).catch(() => {});
+      return cred.user;
+    } catch (err) {
+      throw new Error(mapFirebaseError(err));
+    }
+  };
+
+  const clearPendingGoogleLink = () => {
+    setPendingGoogleLink(null);
+    setAuthRedirectError(null);
   };
 
   const resetPassword = async (email) => {
@@ -412,6 +464,8 @@ export function AuthProvider({ children }) {
     clearUserCache(currentUid);
     setUser(null);
     setUserProfile(null);
+    setPendingGoogleLink(null);
+    setAuthRedirectError(null);
     if (isFirebaseConfigured && auth) {
       await signOut(auth);
     }
@@ -424,6 +478,9 @@ export function AuthProvider({ children }) {
         userProfile,
         loading,
         authRedirectError,
+        pendingGoogleLink,
+        linkPendingGoogleWithPassword,
+        clearPendingGoogleLink,
         holdAuthRedirect,
         setHoldAuthRedirect,
         isFirebaseConfigured,
