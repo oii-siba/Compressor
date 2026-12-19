@@ -63,6 +63,8 @@ export default function UploadSection({
   const resultUrlsRef = useRef([]);
   const cancelRef = useRef(false);
   const processingRef = useRef(false);
+  const compressionControlsRef = useRef(null);
+  const pendingScrollRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -100,6 +102,18 @@ export default function UploadSection({
   useEffect(() => {
     setTargetFormat(initialTargetFormat);
   }, [initialTargetFormat]);
+
+  useEffect(() => {
+    if (!pendingScrollRef.current || selectedFiles.length === 0) return;
+    pendingScrollRef.current = false;
+    const frameId = requestAnimationFrame(() => {
+      compressionControlsRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [selectedFiles.length]);
 
   useEffect(() => {
     const onOutside = (e) => {
@@ -179,7 +193,7 @@ export default function UploadSection({
       setErrorMsg(warnings.join(' '));
     }
 
-    if (!accepted.length) return;
+    if (!accepted.length) return false;
     setSelectedFiles((prev) => [...prev, ...accepted]);
 
     // Generate PDF first-page thumbnails asynchronously
@@ -196,6 +210,7 @@ export default function UploadSection({
           .catch(() => {});
       }
     }
+    return true;
   };
 
   const removeSelected = (id) => {
@@ -770,14 +785,21 @@ export default function UploadSection({
               multiple
               className="hidden"
               onChange={(e) => {
-                addFiles(e.target.files);
+                const picked = e.target.files;
+                if (picked && picked.length > 0 && addFiles(picked)) {
+                  pendingScrollRef.current = true;
+                }
                 e.target.value = '';
               }}
             />
           </div>
 
           {selectedFiles.length > 0 && (
-            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 px-1 space-y-3">
+            <div
+              ref={compressionControlsRef}
+              id="compression-controls"
+              className="scroll-mt-24 mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 px-1 space-y-3"
+            >
               <ul className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
                 {selectedFiles.map((entry) => {
                   const allocatedBytes =
