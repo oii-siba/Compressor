@@ -251,7 +251,22 @@ export default function CloudImportModal({
         return;
       }
 
-      popup.location.href = data.authUrl;
+      try {
+        popup.location.href = data.authUrl;
+        if (popup.closed) {
+          throw new Error('Popup closed immediately');
+        }
+      } catch {
+        // Popup navigation blocked or closed immediately: fall back to same-tab redirect
+        const redirectRes = await fetch(
+          `/api/cloud/${provider}/auth-url?mode=redirect&returnTo=${encodeURIComponent(returnTo)}`
+        );
+        const redirectData = await redirectRes.json().catch(() => null);
+        if (redirectRes.ok && redirectData?.authUrl) {
+          window.location.assign(redirectData.authUrl);
+          return;
+        }
+      }
       popupRef.current = popup;
 
       if (popupPollRef.current) clearInterval(popupPollRef.current);
