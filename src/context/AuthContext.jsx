@@ -94,9 +94,21 @@ export function AuthProvider({ children }) {
     getRedirectResult(auth)
       .then(async (result) => {
         if (result?.user) {
+          const isGoogleProvider = result.user.providerData?.some(
+            (p) => p?.providerId === 'google.com'
+          );
           console.info('[AuthDiag] getRedirectResult returned user:', {
             uid: result.user.uid,
             emailVerified: result.user.emailVerified,
+            isGoogleProvider: Boolean(isGoogleProvider),
+          });
+          setUser({
+            uid: result.user.uid,
+            email: result.user.email,
+            name: result.user.displayName || result.user.email?.split('@')[0] || 'User',
+            emailVerified: Boolean(result.user.emailVerified || isGoogleProvider),
+            photoURL: result.user.photoURL,
+            raw: result.user,
           });
           ensureUserDocument(result.user).catch(() => {});
         }
