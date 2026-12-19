@@ -115,8 +115,27 @@ function getBaseUrl(req) {
   return `${proto}://${host}`;
 }
 
-function renderPopupCallbackHtml(payload) {
+function sanitizeReturnTo(raw) {
+  const str = String(raw || '/').trim();
+  if (!str.startsWith('/') || str.startsWith('//')) return '/';
+  return str;
+}
+
+function buildRedirectReturnUrl(returnTo, payload) {
+  const safePath = sanitizeReturnTo(returnTo);
+  const sep = safePath.includes('?') ? '&' : '?';
+  const params = new URLSearchParams({
+    cloud_auth: '1',
+    cloud_provider: payload.provider || 'google',
+  });
+  if (payload.sessionId) params.set('cloud_session', payload.sessionId);
+  if (payload.error) params.set('cloud_error', payload.error);
+  return `${safePath}${sep}${params.toString()}`;
+}
+
+function renderPopupCallbackHtml(payload, returnTo = '/') {
   const serialized = JSON.stringify(payload).replace(/</g, '\\u003c');
+  const fallbackUrl = JSON.stringify(buildRedirectReturnUrl(returnTo, payload)).replace(/</g, '\\u003c');
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Compressor Cloud Auth</title></head>
@@ -126,13 +145,26 @@ function renderPopupCallbackHtml(payload) {
     (function () {
       var data = ${serialized};
       if (window.opener && !window.opener.closed) {
-        window.opener.postMessage(data, '*');
+        try {
+          window.opener.postMessage(data, window.location.origin);
+        } catch (e) {
+          window.opener.postMessage(data, '*');
+        }
+        window.close();
+        return;
       }
-      window.close();
+      window.location.replace(${fallbackUrl});
     })();
   </script>
 </body>
 </html>`;
+}
+
+function sendOAuthCallbackResponse(res, payload, stateInfo = null, statusCode = 200) {
+  if (stateInfo?.mode === 'redirect') {
+    return res.redirect(302, buildRedirectReturnUrl(stateInfo.returnTo, payload));
+  }
+  return res.status(statusCode).send(renderPopupCallbackHtml(payload, stateInfo?.returnTo));
 }
 
 function getSessionFromReq(req, expectedProvider) {
@@ -185,7 +217,9 @@ router.get('/google/auth-url', (req, res) => {
     });
   }
 
-  const state = createSignedState({ provider: 'google', redirectUri });
+  const mode = req.query.mode === 'redirect' ? 'redirect' : 'popup';
+  const returnTo = sanitizeReturnTo(req.query.returnTo);
+  const state = createSignedState({ provider: 'google', redirectUri, mode, returnTo });
 
   const params = new URLSearchParams({
     client_id: clientId,
@@ -203,36 +237,44 @@ router.get('/google/auth-url', (req, res) => {
 
 router.get('/google/callback', async (req, res) => {
   const { code, state, error } = req.query;
+  const pending = verifySignedState(String(state || ''), 'google');
 
   if (error) {
-    return res.send(
-      renderPopupCallbackHtml({
+    return sendOAuthCallbackResponse(
+      res,
+      {
         type: 'COMPRESSOR_CLOUD_AUTH',
         provider: 'google',
         error: error === 'access_denied' ? 'Google Drive sign-in was cancelled.' : String(error),
-      })
+      },
+      pending
     );
   }
 
-  const pending = verifySignedState(String(state || ''), 'google');
   if (!pending || !code) {
-    return res.status(400).send(
-      renderPopupCallbackHtml({
+    return sendOAuthCallbackResponse(
+      res,
+      {
         type: 'COMPRESSOR_CLOUD_AUTH',
         provider: 'google',
         error: 'Invalid or expired OAuth state. Please try connecting again.',
-      })
+      },
+      pending,
+      400
     );
   }
 
   const { clientId, clientSecret, configured } = getGoogleConfig();
   if (!configured) {
-    return res.status(503).send(
-      renderPopupCallbackHtml({
+    return sendOAuthCallbackResponse(
+      res,
+      {
         type: 'COMPRESSOR_CLOUD_AUTH',
         provider: 'google',
         error: 'Google Drive OAuth credentials are not configured on the server.',
-      })
+      },
+      pending,
+      503
     );
   }
 
@@ -260,20 +302,25 @@ router.get('/google/callback', async (req, res) => {
       exp: Date.now() + Math.min(ttlMs, SESSION_TTL_MS),
     });
 
-    return res.send(
-      renderPopupCallbackHtml({
+    return sendOAuthCallbackResponse(
+      res,
+      {
         type: 'COMPRESSOR_CLOUD_AUTH',
         provider: 'google',
         sessionId,
-      })
+      },
+      pending
     );
   } catch (err) {
-    return res.status(500).send(
-      renderPopupCallbackHtml({
+    return sendOAuthCallbackResponse(
+      res,
+      {
         type: 'COMPRESSOR_CLOUD_AUTH',
         provider: 'google',
         error: err?.message || 'Google Drive authentication failed.',
-      })
+      },
+      pending,
+      500
     );
   }
 });
@@ -397,10 +444,14 @@ router.get('/dropbox/auth-url', (req, res) => {
   // Generate PKCE code_verifier & S256 code_challenge; seal codeVerifier inside encrypted state
   const codeVerifier = crypto.randomBytes(32).toString('base64url');
   const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+  const mode = req.query.mode === 'redirect' ? 'redirect' : 'popup';
+  const returnTo = sanitizeReturnTo(req.query.returnTo);
   const state = sealCloudSession({
     provider: 'dropbox',
     redirectUri,
     codeVerifier,
+    mode,
+    returnTo,
     exp: Date.now() + STATE_TTL_MS,
   });
 
@@ -420,39 +471,47 @@ router.get('/dropbox/auth-url', (req, res) => {
 
 router.get('/dropbox/callback', async (req, res) => {
   const { code, state, error, error_description: errDesc } = req.query;
+  const pending = unsealCloudSession(String(state || ''), 'dropbox');
 
   if (error) {
-    return res.send(
-      renderPopupCallbackHtml({
+    return sendOAuthCallbackResponse(
+      res,
+      {
         type: 'COMPRESSOR_CLOUD_AUTH',
         provider: 'dropbox',
         error:
           error === 'access_denied'
             ? 'Dropbox sign-in was cancelled.'
             : String(errDesc || error),
-      })
+      },
+      pending
     );
   }
 
-  const pending = unsealCloudSession(String(state || ''), 'dropbox');
   if (!pending || !code) {
-    return res.status(400).send(
-      renderPopupCallbackHtml({
+    return sendOAuthCallbackResponse(
+      res,
+      {
         type: 'COMPRESSOR_CLOUD_AUTH',
         provider: 'dropbox',
         error: 'Invalid or expired Dropbox OAuth state. Please try again.',
-      })
+      },
+      pending,
+      400
     );
   }
 
   const { appKey, appSecret, configured } = getDropboxConfig(req);
   if (!configured) {
-    return res.status(503).send(
-      renderPopupCallbackHtml({
+    return sendOAuthCallbackResponse(
+      res,
+      {
         type: 'COMPRESSOR_CLOUD_AUTH',
         provider: 'dropbox',
         error: 'Dropbox App Key is not configured on the server.',
-      })
+      },
+      pending,
+      503
     );
   }
 
@@ -485,20 +544,25 @@ router.get('/dropbox/callback', async (req, res) => {
       exp: Date.now() + Math.min(ttlMs, SESSION_TTL_MS),
     });
 
-    return res.send(
-      renderPopupCallbackHtml({
+    return sendOAuthCallbackResponse(
+      res,
+      {
         type: 'COMPRESSOR_CLOUD_AUTH',
         provider: 'dropbox',
         sessionId,
-      })
+      },
+      pending
     );
   } catch (err) {
-    return res.status(500).send(
-      renderPopupCallbackHtml({
+    return sendOAuthCallbackResponse(
+      res,
+      {
         type: 'COMPRESSOR_CLOUD_AUTH',
         provider: 'dropbox',
         error: err?.message || 'Dropbox authentication failed.',
-      })
+      },
+      pending,
+      500
     );
   }
 });

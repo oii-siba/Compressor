@@ -94,6 +94,29 @@ export default function UploadSection({
   const [zipAllUrl, setZipAllUrl] = useState(null);
 
   const [showCloudModal, setShowCloudModal] = useState(false);
+  const [pendingCloudAuth, setPendingCloudAuth] = useState(null);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('cloud_auth') === '1') {
+        const provider = params.get('cloud_provider') || 'google';
+        const sessionId = params.get('cloud_session') || '';
+        const error = params.get('cloud_error') || '';
+        params.delete('cloud_auth');
+        params.delete('cloud_provider');
+        params.delete('cloud_session');
+        params.delete('cloud_error');
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+        setPendingCloudAuth({ provider, sessionId, error });
+        setShowCloudModal(true);
+      }
+    } catch {
+      // Ignore malformed query string
+    }
+  }, []);
 
   useEffect(() => {
     setOperation(initialOperation);
@@ -1215,6 +1238,8 @@ export default function UploadSection({
         isOpen={showCloudModal}
         onClose={() => setShowCloudModal(false)}
         onImportFiles={(imported) => addFiles(imported)}
+        pendingCloudAuth={pendingCloudAuth}
+        onClearPendingCloudAuth={() => setPendingCloudAuth(null)}
       />
       <DownloadAuthModal
         isOpen={authModalOpen}

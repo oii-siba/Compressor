@@ -17,7 +17,13 @@ import { formatBytes } from '../utils/compressFile';
 
 const BLOCKED_EXTS = new Set(['EXE', 'BAT', 'CMD', 'SH', 'MSI', 'DLL', 'COM', 'PS1']);
 
-export default function CloudImportModal({ isOpen, onClose, onImportFiles }) {
+export default function CloudImportModal({
+  isOpen,
+  onClose,
+  onImportFiles,
+  pendingCloudAuth = null,
+  onClearPendingCloudAuth = null,
+}) {
   const [providerStatus, setProviderStatus] = useState({
     googleDrive: false,
     dropbox: false,
@@ -151,6 +157,26 @@ export default function CloudImportModal({ isOpen, onClose, onImportFiles }) {
     return () => window.removeEventListener('message', onMessage);
   }, [loadFiles]);
 
+  useEffect(() => {
+    if (!isOpen || !pendingCloudAuth) return;
+    setConnectingProvider(null);
+    const { provider, sessionId, error: authError } = pendingCloudAuth;
+    if (authError) {
+      setError(authError);
+    } else if (sessionId && provider) {
+      setSessions((prev) => ({ ...prev, [provider]: sessionId }));
+      setActiveProvider(provider);
+      if (provider === 'google') {
+        setGoogleStack([{ id: 'root', name: 'My Drive' }]);
+        loadFiles('google', sessionId, 'root', '');
+      } else {
+        setDropboxStack([{ path: '', name: 'Dropbox' }]);
+        loadFiles('dropbox', sessionId, '', '');
+      }
+    }
+    onClearPendingCloudAuth?.();
+  }, [isOpen, pendingCloudAuth, loadFiles, onClearPendingCloudAuth]);
+
   const handleConnect = async (provider) => {
     setError('');
     setLastAttemptProvider(provider);
@@ -168,11 +194,47 @@ export default function CloudImportModal({ isOpen, onClose, onImportFiles }) {
       return;
     }
 
+    const returnTo = `${window.location.pathname}${window.location.search}`;
+    const width = 520;
+    const height = 640;
+    const left = window.screenX + Math.max(0, (window.outerWidth - width) / 2);
+    const top = window.screenY + Math.max(0, (window.outerHeight - height) / 2);
+
+    // Open popup synchronously inside the click gesture so browsers do not block it
+    let popup = null;
+    try {
+      popup = window.open(
+        'about:blank',
+        `compressor_${provider}_oauth`,
+        `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
+      );
+    } catch {
+      popup = null;
+    }
+
+    const popupBlocked = !popup || popup.closed || typeof popup.closed === 'undefined';
+    if (!popupBlocked) {
+      try {
+        popup.document.write(
+          `<!doctype html><html><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#fffaf7;color:#334155;"><p style="font-size:14px;">Connecting to ${
+            provider === 'google' ? 'Google Drive' : 'Dropbox'
+          }...</p></body></html>`
+        );
+        popup.document.close();
+      } catch {
+        // Ignore cross-origin/document write restrictions
+      }
+    }
+
     setConnectingProvider(provider);
     try {
-      const res = await fetch(`/api/cloud/${provider}/auth-url`);
+      const mode = popupBlocked ? 'redirect' : 'popup';
+      const res = await fetch(
+        `/api/cloud/${provider}/auth-url?mode=${mode}&returnTo=${encodeURIComponent(returnTo)}`
+      );
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.authUrl) {
+        if (popup && !popup.closed) popup.close();
         const fallbackMsg = !data
           ? `Cloud Import backend returned HTTP ${res.status}. Ensure the Express server (npm run server) is running.`
           : `Unable to start ${provider === 'google' ? 'Google Drive' : 'Dropbox'} OAuth authentication.`;
@@ -183,19 +245,13 @@ export default function CloudImportModal({ isOpen, onClose, onImportFiles }) {
         throw new Error((data?.error || fallbackMsg) + detail);
       }
 
-      const width = 520;
-      const height = 640;
-      const left = window.screenX + Math.max(0, (window.outerWidth - width) / 2);
-      const top = window.screenY + Math.max(0, (window.outerHeight - height) / 2);
-
-      const popup = window.open(
-        data.authUrl,
-        `compressor_${provider}_oauth`,
-        `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
-      );
-      if (!popup) {
-        throw new Error('Popup was blocked by your browser. Please allow popups and retry.');
+      if (popupBlocked) {
+        // Popup was blocked: fall back to full-page OAuth redirect
+        window.location.assign(data.authUrl);
+        return;
       }
+
+      popup.location.href = data.authUrl;
       popupRef.current = popup;
 
       if (popupPollRef.current) clearInterval(popupPollRef.current);
@@ -207,6 +263,7 @@ export default function CloudImportModal({ isOpen, onClose, onImportFiles }) {
         }
       }, 400);
     } catch (err) {
+      if (popup && !popup.closed) popup.close();
       setConnectingProvider(null);
       setError(err?.message || 'Unable to connect to cloud provider.');
     }
