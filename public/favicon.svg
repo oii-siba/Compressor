@@ -1,0 +1,27 @@
+<svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="comp-pink" x1="10" y1="10" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff2e7e" />
+      <stop offset="100%" stop-color="#ff4d8d" />
+    </linearGradient>
+    <linearGradient id="comp-cyan" x1="50" y1="8" x2="92" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0ea5e9" />
+      <stop offset="100%" stop-color="#00d2ff" />
+    </linearGradient>
+    <linearGradient id="comp-purple" x1="52" y1="50" x2="90" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a855f7" />
+      <stop offset="100%" stop-color="#7c3aed" />
+    </linearGradient>
+    <linearGradient id="comp-orange" x1="10" y1="52" x2="50" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffbe0b" />
+      <stop offset="100%" stop-color="#ff6b00" />
+    </linearGradient>
+  </defs>
+  <path d="M32 14C20.5 14 13 22.5 13 34C13 43.5 19.5 51 28.5 53.5C26 44 28.5 34.5 35.5 28.5C41 23.8 48.5 22 55 24C52.5 17.5 43.5 14 32 14Z" fill="url(#comp-pink)" />
+  <path d="M27 52C17.5 52 13 44 13 33.5C13 21.5 22 13 33.5 13C41.5 13 48.5 17.5 51.5 24" stroke="url(#comp-pink)" stroke-width="13" stroke-linecap="round" />
+  <path d="M47 26C47 17.5 55.5 13 66 13C78 13 87 22 87 33.5C87 41.5 82.5 48.5 76 51.5" stroke="url(#comp-cyan)" stroke-width="13" stroke-linecap="round" />
+  <path d="M74 47C82.5 47 87 55.5 87 66C87 78 78 87 66.5 87C58.5 87 51.5 82.5 48.5 76" stroke="url(#comp-purple)" stroke-width="13" stroke-linecap="round" />
+  <path d="M53 74C53 82.5 44.5 87 34 87C22 87 13 78 13 66.5C13 58.5 17.5 51.5 24 48.5" stroke="url(#comp-orange)" stroke-width="13" stroke-linecap="round" />
+  <path d="M50 28C53.5 38.5 61.5 46.5 72 50C61.5 53.5 53.5 61.5 50 72C46.5 61.5 38.5 53.5 28 50C38.5 46.5 46.5 38.5 50 28Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round" />
+  <path d="M50 32.5C52.8 41.2 58.8 47.2 67.5 50C58.8 52.8 52.8 58.8 50 67.5C47.2 58.8 41.2 52.8 32.5 50C41.2 47.2 47.2 41.2 50 32.5Z" fill="#2F343E" stroke="#2F343E" stroke-width="5" stroke-linejoin="round" />
+</svg>
