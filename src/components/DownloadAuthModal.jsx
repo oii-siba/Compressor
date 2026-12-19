@@ -155,7 +155,8 @@ export default function DownloadAuthModal({
     try {
       let authUser = null;
       if (mode === 'signup') {
-        authUser = await register(name.trim(), email, password);
+        const regResult = await register(name.trim(), email, password);
+        authUser = regResult?.user || regResult;
       } else {
         authUser = await login(email, password, true);
       }

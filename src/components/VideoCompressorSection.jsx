@@ -14,6 +14,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { auth } from '../config/firebase';
 import DownloadAuthModal, { useDownloadGate } from './DownloadAuthModal';
 import ProcessingProgressCard from './ProcessingProgressCard';
 import TargetSizeControl, { computeTargetBytes } from './TargetSizeControl';
@@ -556,7 +557,49 @@ export default function VideoCompressorSection() {
         isOpen={authModalOpen}
         pendingDownload={pendingDownload}
         onClose={closeAuthModal}
-        onAuthenticated={resumePendingDownload}
+        onAuthenticated={(saveToCloud, authUser) => {
+          resumePendingDownload(saveToCloud, authUser);
+          const uid = auth?.currentUser?.uid || authUser?.uid || authUser?.user?.uid || user?.uid;
+          if (
+            saveToCloud &&
+            uid &&
+            result?.blob &&
+            result.cloudStatus !== 'saved' &&
+            result.cloudStatus !== 'uploading'
+          ) {
+            setResult((prev) =>
+              prev ? { ...prev, cloudStatus: 'uploading', cloudError: '' } : prev
+            );
+            saveOperationWithCloudFile(uid, {
+              ...result,
+              operationType: 'compression',
+              finalSize: result.finalSize,
+              percentage: result.compressionPercentage,
+            })
+              .then((cloudRes) => {
+                setResult((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        cloudStatus: cloudRes.ok ? 'saved' : 'failed',
+                        cloudError: cloudRes.ok ? '' : cloudRes.error || 'Cloud save failed.',
+                      }
+                    : prev
+                );
+              })
+              .catch((err) => {
+                setResult((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        cloudStatus: 'failed',
+                        cloudError: err?.message || 'Cloud save failed.',
+                      }
+                    : prev
+                );
+              });
+          }
+        }}
       />
     </section>
   );

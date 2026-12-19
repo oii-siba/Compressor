@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { auth } from '../config/firebase';
 import DownloadAuthModal, { useDownloadGate } from './DownloadAuthModal';
 import ProcessingProgressCard from './ProcessingProgressCard';
 import QuotaStatusBar from './QuotaStatusBar';
@@ -380,7 +381,48 @@ export default function ZipCreatorSection() {
         isOpen={authModalOpen}
         pendingDownload={pendingDownload}
         onClose={closeAuthModal}
-        onAuthenticated={resumePendingDownload}
+        onAuthenticated={(saveToCloud, authUser) => {
+          resumePendingDownload(saveToCloud, authUser);
+          const uid = auth?.currentUser?.uid || authUser?.uid || authUser?.user?.uid || user?.uid;
+          if (
+            saveToCloud &&
+            uid &&
+            result?.blob &&
+            result.cloudStatus !== 'saved' &&
+            result.cloudStatus !== 'uploading'
+          ) {
+            setResult((prev) =>
+              prev ? { ...prev, cloudStatus: 'uploading', cloudError: '' } : prev
+            );
+            saveOperationWithCloudFile(uid, {
+              ...result,
+              operationType: 'compression',
+              inputFormat: 'FILES',
+              outputFormat: 'ZIP',
+            })
+              .then((cloudRes) => {
+                setResult((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        cloudStatus: cloudRes.ok ? 'saved' : 'failed',
+                        cloudError: cloudRes.ok ? '' : cloudRes.error || 'Cloud save failed.',
+                      }
+                    : prev
+                );
+                if (!cloudRes.ok && cloudRes.error) {
+                  setError(cloudRes.error);
+                }
+              })
+              .catch((err) => {
+                const msg = err?.message || 'Cloud save failed.';
+                setResult((prev) =>
+                  prev ? { ...prev, cloudStatus: 'failed', cloudError: msg } : prev
+                );
+                setError(msg);
+              });
+          }
+        }}
       />
     </section>
   );
