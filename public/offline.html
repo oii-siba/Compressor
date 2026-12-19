@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Offline — Compressor</title>
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+        font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+        color: #0f172a;
+        background-color: #ec4899;
+        background-image:
+          radial-gradient(circle at 8% 18%, rgba(255, 122, 24, 0.96) 0%, rgba(255, 122, 24, 0) 48%),
+          radial-gradient(circle at 48% 15%, rgba(236, 72, 153, 0.95) 0%, rgba(236, 72, 153, 0) 52%),
+          radial-gradient(circle at 92% 16%, rgba(124, 58, 237, 0.95) 0%, rgba(124, 58, 237, 0) 48%),
+          linear-gradient(115deg, #f97316 0%, #ef4444 22%, #ec4899 48%, #7c3aed 76%, #2563eb 100%);
+      }
+      .panel {
+        width: 100%;
+        max-width: 480px;
+        border-radius: 22px;
+        padding: 36px 28px;
+        text-align: center;
+        background:
+          radial-gradient(ellipse 75% 42% at 50% 0%, rgba(255, 241, 236, 0.85) 0%, rgba(255, 255, 255, 0) 72%),
+          #ffffff;
+        box-shadow:
+          0 24px 64px -12px rgba(15, 23, 42, 0.28),
+          0 4px 20px -2px rgba(15, 23, 42, 0.1),
+          0 0 0 1px rgba(255, 255, 255, 0.75);
+      }
+      .logo-row {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 18px;
+      }
+      .brand-name {
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: #1e293b;
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: #fff1eb;
+        border: 1px solid #fed7aa;
+        color: #ea580c;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        margin-bottom: 14px;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 24px;
+        font-weight: 800;
+        color: #0f172a;
+      }
+      p {
+        margin: 0 0 16px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: #475569;
+      }
+      .note {
+        border-radius: 12px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        padding: 12px 14px;
+        font-size: 12.5px;
+        color: #475569;
+        margin-bottom: 22px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 12px;
+        padding: 12px 24px;
+        font-size: 14px;
+        font-weight: 700;
+        color: #ffffff;
+        cursor: pointer;
+        background: linear-gradient(180deg, #ff5d2b 0%, #eb4417 100%);
+        box-shadow: 0 6px 18px rgba(235, 68, 23, 0.32);
+      }
+      .btn:hover {
+        filter: brightness(1.05);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="panel">
+      <div class="logo-row">
+        <svg width="32" height="32" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="p1" x1="10" y1="10" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ff2e7e" /><stop offset="100%" stop-color="#ff4d8d" />
+            </linearGradient>
+            <linearGradient id="p2" x1="50" y1="8" x2="92" y2="48" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#0ea5e9" /><stop offset="100%" stop-color="#00d2ff" />
+            </linearGradient>
+            <linearGradient id="p3" x1="52" y1="50" x2="90" y2="92" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#a855f7" /><stop offset="100%" stop-color="#7c3aed" />
+            </linearGradient>
+            <linearGradient id="p4" x1="10" y1="52" x2="50" y2="92" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffbe0b" /><stop offset="100%" stop-color="#ff6b00" />
+            </linearGradient>
+          </defs>
+          <path d="M32 14C20.5 14 13 22.5 13 34C13 43.5 19.5 51 28.5 53.5C26 44 28.5 34.5 35.5 28.5C41 23.8 48.5 22 55 24C52.5 17.5 43.5 14 32 14Z" fill="url(#p1)" />
+          <path d="M27 52C17.5 52 13 44 13 33.5C13 21.5 22 13 33.5 13C41.5 13 48.5 17.5 51.5 24" stroke="url(#p1)" stroke-width="13" stroke-linecap="round" />
+          <path d="M47 26C47 17.5 55.5 13 66 13C78 13 87 22 87 33.5C87 41.5 82.5 48.5 76 51.5" stroke="url(#p2)" stroke-width="13" stroke-linecap="round" />
+          <path d="M74 47C82.5 47 87 55.5 87 66C87 78 78 87 66.5 87C58.5 87 51.5 82.5 48.5 76" stroke="url(#p3)" stroke-width="13" stroke-linecap="round" />
+          <path d="M53 74C53 82.5 44.5 87 34 87C22 87 13 78 13 66.5C13 58.5 17.5 51.5 24 48.5" stroke="url(#p4)" stroke-width="13" stroke-linecap="round" />
+          <path d="M50 28C53.5 38.5 61.5 46.5 72 50C61.5 53.5 53.5 61.5 50 72C46.5 61.5 38.5 53.5 28 50C38.5 46.5 46.5 38.5 50 28Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round" />
+          <path d="M50 32.5C52.8 41.2 58.8 47.2 67.5 50C58.8 52.8 52.8 58.8 50 67.5C47.2 58.8 41.2 52.8 32.5 50C41.2 47.2 47.2 41.2 50 32.5Z" fill="#2F343E" stroke="#2F343E" stroke-width="5" stroke-linejoin="round" />
+        </svg>
+        <span class="brand-name">compressor</span>
+      </div>
+      <div><span class="badge">Offline</span></div>
+      <h1>You&apos;re currently offline</h1>
+      <p>
+        Compressor could not load this page because your device has no active internet connection.
+      </p>
+      <div class="note">
+        An internet connection is required for authentication, Firebase Storage uploads, Dashboard history sync, and Google Drive / Dropbox Cloud Import.
+      </div>
+      <button type="button" class="btn" onclick="window.location.reload()">
+        Retry Connection
+      </button>
+    </main>
+  </body>
+</html>

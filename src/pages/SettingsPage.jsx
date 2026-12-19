@@ -12,15 +12,18 @@ import {
   Sun,
   Moon,
   RotateCcw,
+  Download,
 } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
+import { usePwa } from '../context/PwaContext';
 import { fetchUserProfile } from '../services/firestoreHistory';
 
 export default function SettingsPage() {
   const { user, updateProfile } = useAuth();
   const { settings, setSettings, resetSettings } = useSettings();
+  const pwa = usePwa();
 
   const [name, setName] = useState(user?.name || '');
   const [newPassword, setNewPassword] = useState('');
@@ -466,6 +469,37 @@ export default function SettingsPage() {
               </div>
             </section>
           </div>
+
+          {(pwa?.canInstall || pwa?.isInstalled) && (
+            <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                  <Download className="w-4 h-4 text-[#f24e1e]" />
+                  <span>Install Compressor App</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {pwa.isInstalled
+                    ? 'Compressor is installed on this device for quick standalone access.'
+                    : 'Install Compressor on your desktop or mobile home screen for an app-like experience.'}
+                </p>
+              </div>
+              {pwa.isInstalled ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold px-3.5 py-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Installed</span>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => pwa.promptInstall()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-b from-[#ff5d2b] to-[#eb4417] text-white text-xs font-semibold px-4 py-2.5 shadow-sm hover:brightness-105 transition cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Install App</span>
+                </button>
+              )}
+            </section>
+          )}
 
           <div className="flex justify-end">
             <button

@@ -19,6 +19,10 @@
    orange on left, pink/magenta in center, deep purple/blue on right */
 .vibrant-page-bg {
   min-height: 100vh;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
   background-color: #ec4899;
   background-image:
     radial-gradient(circle at 8% 18%, rgba(255, 122, 24, 0.96) 0%, rgba(255, 122, 24, 0) 48%),

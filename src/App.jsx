@@ -3,6 +3,8 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import ErrorBoundary from './components/ErrorBoundary';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SettingsProvider } from './context/SettingsContext';
+import { PwaProvider } from './context/PwaContext';
+import PwaUpdateBanner from './components/PwaUpdateBanner';
 import { ProtectedRoute, GuestOnlyRoute } from './components/ProtectedRoute';
 import HomePage from './pages/HomePage';
 import { prefetchAuthRoutes } from './utils/prefetchRoutes';
@@ -90,9 +92,11 @@ export default function App() {
     <ErrorBoundary>
       <AuthProvider>
         <SettingsProvider>
-          <BrowserRouter>
-            <GlobalClickSoundListener />
-            <AuthRoutePrefetcher />
+          <PwaProvider>
+            <BrowserRouter>
+              <GlobalClickSoundListener />
+              <AuthRoutePrefetcher />
+              <PwaUpdateBanner />
             <Suspense fallback={<RouteFallback />}>
               <Routes>
                 <Route path="/" element={<HomePage />} />
@@ -172,6 +176,7 @@ export default function App() {
               </Routes>
             </Suspense>
           </BrowserRouter>
+          </PwaProvider>
         </SettingsProvider>
       </AuthProvider>
     </ErrorBoundary>
