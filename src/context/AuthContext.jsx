@@ -324,8 +324,18 @@ export function AuthProvider({ children }) {
         } catch {
           // Ignore storage access errors
         }
-        await signInWithRedirect(auth, googleProvider);
-        return { redirected: true };
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return { redirected: true };
+        } catch (redirectErr) {
+          try {
+            sessionStorage.removeItem('compressor_google_redirect_pending');
+            sessionStorage.removeItem('compressor_google_popup_err');
+          } catch {
+            // Ignore storage access errors
+          }
+          throw new Error(mapFirebaseError(redirectErr));
+        }
       }
       throw new Error(mapFirebaseError(err));
     } finally {
