@@ -48,6 +48,8 @@ function mapFirebaseError(err) {
       return `Google sign-in popup was closed before completion.${suffix}`;
     case 'auth/popup-blocked':
       return `Popup was blocked by your browser. Redirecting to Google Sign-In...${suffix}`;
+    case 'auth/internal-error':
+      return `Google Sign-In encountered an internal browser error. Please allow popups and third-party cookies for Firebase Auth, or disable strict tracker blockers for this site.${suffix}`;
     case 'auth/unauthorized-domain':
       return `This domain is not authorized in Firebase Console. Add it under Authentication → Settings → Authorized domains.${suffix}`;
     case 'auth/account-exists-with-different-credential':
@@ -94,10 +96,13 @@ export function AuthProvider({ children }) {
     getRedirectResult(auth)
       .then(async (result) => {
         let wasRedirectPending = false;
+        let fallbackReason = '';
         try {
           wasRedirectPending =
             sessionStorage.getItem('compressor_google_redirect_pending') === '1';
+          fallbackReason = sessionStorage.getItem('compressor_google_popup_err') || '';
           sessionStorage.removeItem('compressor_google_redirect_pending');
+          sessionStorage.removeItem('compressor_google_popup_err');
         } catch {
           // Ignore storage access errors
         }
@@ -121,11 +126,12 @@ export function AuthProvider({ children }) {
           });
           ensureUserDocument(result.user).catch(() => {});
         } else if (wasRedirectPending && !auth.currentUser) {
+          const reasonSuffix = fallbackReason ? ` (triggered by ${fallbackReason})` : '';
           console.warn(
-            '[AuthDiag] Redirect returned without user — browser may have blocked third-party storage/cookies for firebaseapp.com.'
+            `[AuthDiag] Redirect returned without user${reasonSuffix} — browser may have blocked third-party storage/cookies for firebaseapp.com.`
           );
           setAuthRedirectError(
-            'Google sign-in redirect did not complete. Please allow popups or third-party cookies for this site and try again.'
+            `Google sign-in redirect did not complete${reasonSuffix}. Please allow popups or third-party cookies for this site and try again.`
           );
         }
       })
@@ -309,12 +315,12 @@ export function AuthProvider({ children }) {
       if (
         code === 'auth/popup-blocked' ||
         code === 'auth/operation-not-supported-in-this-environment' ||
-        code === 'auth/web-storage-unsupported' ||
-        code === 'auth/internal-error'
+        code === 'auth/web-storage-unsupported'
       ) {
         console.info('[AuthDiag] Falling back to signInWithRedirect due to:', code);
         try {
           sessionStorage.setItem('compressor_google_redirect_pending', '1');
+          sessionStorage.setItem('compressor_google_popup_err', code);
         } catch {
           // Ignore storage access errors
         }
