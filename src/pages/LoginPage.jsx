@@ -111,13 +111,14 @@ export default function LoginPage() {
 
   const handleGoogle = async () => {
     if (loading || lockStatus === 'unlocked') return;
+    const loginPromise = loginWithGoogle();
     setError('');
     setLoading(true);
     setLockStatus('loading');
     setHoldAuthRedirect(true);
 
     try {
-      const res = await loginWithGoogle();
+      const res = await loginPromise;
       if (res?.redirected) {
         setHoldAuthRedirect(false);
         return;

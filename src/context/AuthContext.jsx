@@ -47,7 +47,7 @@ function mapFirebaseError(err) {
     case 'auth/cancelled-popup-request':
       return `Google sign-in popup was closed before completion.${suffix}`;
     case 'auth/popup-blocked':
-      return `Popup was blocked by your browser. Redirecting to Google Sign-In...${suffix}`;
+      return `Your browser blocked the Google Sign-In popup. Please allow popups for this site in your browser address bar and try again.${suffix}`;
     case 'auth/internal-error':
       return `Google Sign-In encountered an internal browser error. Please allow popups and third-party cookies for Firebase Auth, or disable strict tracker blockers for this site.${suffix}`;
     case 'auth/unauthorized-domain':
@@ -313,7 +313,6 @@ export function AuthProvider({ children }) {
         }
       }
       if (
-        code === 'auth/popup-blocked' ||
         code === 'auth/operation-not-supported-in-this-environment' ||
         code === 'auth/web-storage-unsupported'
       ) {
