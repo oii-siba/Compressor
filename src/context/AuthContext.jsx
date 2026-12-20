@@ -89,7 +89,7 @@ export function AuthProvider({ children }) {
     const redirectTimeout = setTimeout(() => {
       redirectSettled = true;
       finishInitialLoading();
-    }, 2500);
+    }, 5000);
 
     getRedirectResult(auth)
       .then(async (result) => {
@@ -293,9 +293,10 @@ export function AuthProvider({ children }) {
       if (
         code === 'auth/popup-blocked' ||
         code === 'auth/operation-not-supported-in-this-environment' ||
-        code === 'auth/web-storage-unsupported'
+        code === 'auth/web-storage-unsupported' ||
+        code === 'auth/internal-error'
       ) {
-        console.info('[AuthDiag] Falling back to signInWithRedirect');
+        console.info('[AuthDiag] Falling back to signInWithRedirect due to:', code);
         await signInWithRedirect(auth, googleProvider);
         return { redirected: true };
       }
