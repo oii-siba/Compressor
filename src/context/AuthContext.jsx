@@ -95,18 +95,6 @@ export function AuthProvider({ children }) {
 
     getRedirectResult(auth)
       .then(async (result) => {
-        let wasRedirectPending = false;
-        let fallbackReason = '';
-        try {
-          wasRedirectPending =
-            sessionStorage.getItem('compressor_google_redirect_pending') === '1';
-          fallbackReason = sessionStorage.getItem('compressor_google_popup_err') || '';
-          sessionStorage.removeItem('compressor_google_redirect_pending');
-          sessionStorage.removeItem('compressor_google_popup_err');
-        } catch {
-          // Ignore storage access errors
-        }
-
         if (result?.user) {
           const isGoogleProvider = result.user.providerData?.some(
             (p) => p?.providerId === 'google.com'
@@ -125,14 +113,6 @@ export function AuthProvider({ children }) {
             raw: result.user,
           });
           ensureUserDocument(result.user).catch(() => {});
-        } else if (wasRedirectPending && !auth.currentUser) {
-          const reasonSuffix = fallbackReason ? ` (triggered by ${fallbackReason})` : '';
-          console.warn(
-            `[AuthDiag] Redirect returned without user${reasonSuffix} — browser may have blocked third-party storage/cookies for firebaseapp.com.`
-          );
-          setAuthRedirectError(
-            `Google sign-in redirect did not complete${reasonSuffix}. Please allow popups or third-party cookies for this site and try again.`
-          );
         }
       })
       .catch((err) => {
@@ -319,21 +299,9 @@ export function AuthProvider({ children }) {
       ) {
         console.info('[AuthDiag] Falling back to signInWithRedirect due to:', code);
         try {
-          sessionStorage.setItem('compressor_google_redirect_pending', '1');
-          sessionStorage.setItem('compressor_google_popup_err', code);
-        } catch {
-          // Ignore storage access errors
-        }
-        try {
           await signInWithRedirect(auth, googleProvider);
           return { redirected: true };
         } catch (redirectErr) {
-          try {
-            sessionStorage.removeItem('compressor_google_redirect_pending');
-            sessionStorage.removeItem('compressor_google_popup_err');
-          } catch {
-            // Ignore storage access errors
-          }
           throw new Error(mapFirebaseError(redirectErr));
         }
       }
