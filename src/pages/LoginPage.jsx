@@ -18,9 +18,10 @@ export default function LoginPage() {
   } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const rawFrom = location.state?.from;
   const intendedPath =
-    location.state?.from && location.state.from !== '/login'
-      ? location.state.from
+    rawFrom && !['/login', '/signup', '/verify-email', '/forgot-password'].includes(rawFrom)
+      ? rawFrom
       : '/dashboard';
 
   const [email, setEmail] = useState('');

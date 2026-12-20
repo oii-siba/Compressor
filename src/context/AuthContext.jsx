@@ -80,10 +80,11 @@ export function AuthProvider({ children }) {
       return;
     }
 
+    let isMounted = true;
     let redirectSettled = false;
     let authSettled = false;
     const finishInitialLoading = () => {
-      if (redirectSettled && authSettled) {
+      if (isMounted && redirectSettled && authSettled) {
         setLoading(false);
       }
     };
@@ -95,6 +96,7 @@ export function AuthProvider({ children }) {
 
     getRedirectResult(auth)
       .then(async (result) => {
+        if (!isMounted) return;
         if (result?.user) {
           const isGoogleProvider = result.user.providerData?.some(
             (p) => p?.providerId === 'google.com'
@@ -112,6 +114,7 @@ export function AuthProvider({ children }) {
             photoURL: result.user.photoURL,
             raw: result.user,
           });
+          setLoading(false);
           ensureUserDocument(result.user).catch(() => {});
         }
       })
@@ -165,13 +168,19 @@ export function AuthProvider({ children }) {
           .catch(() => {});
       } else {
         console.info('[AuthDiag] onAuthStateChanged: signed out');
-        setUser(null);
-        setUserProfile(null);
+        if (isMounted && !auth.currentUser) {
+          setUser(null);
+          setUserProfile(null);
+        }
         finishInitialLoading();
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      isMounted = false;
+      clearTimeout(redirectTimeout);
+      unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
