@@ -313,6 +313,7 @@ export function AuthProvider({ children }) {
         }
       }
       if (
+        code === 'auth/popup-blocked' ||
         code === 'auth/operation-not-supported-in-this-environment' ||
         code === 'auth/web-storage-unsupported'
       ) {
