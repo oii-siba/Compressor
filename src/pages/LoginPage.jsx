@@ -66,6 +66,9 @@ export default function LoginPage() {
     const delayMs = prefersReducedMotion ? 150 : 1250;
 
     unlockTimerRef.current = setTimeout(() => {
+      if (import.meta.env.DEV) {
+        console.info('[AuthDiag] LoginPage navigating post-auth to:', destination);
+      }
       setHoldAuthRedirect(false);
       navigate(destination, { replace: true });
     }, delayMs);
@@ -120,6 +123,13 @@ export default function LoginPage() {
 
     try {
       const res = await loginPromise;
+      if (import.meta.env.DEV) {
+        console.info('[AuthDiag] LoginPage handleGoogle result:', {
+          redirected: Boolean(res?.redirected),
+          hasUser: Boolean(res?.uid),
+          intendedPath,
+        });
+      }
       if (res?.redirected) {
         setHoldAuthRedirect(false);
         return;

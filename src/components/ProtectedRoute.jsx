@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import PageShell from './PageShell';
 import { useAuth } from '../context/AuthContext';
+import { auth } from '../config/firebase';
 
 export function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
@@ -19,16 +20,21 @@ export function ProtectedRoute({ children }) {
   }
 
   if (!user) {
-    console.info('[AuthDiag] ProtectedRoute: no user, redirecting to /login', {
-      from: location.pathname,
-    });
+    if (import.meta.env.DEV) {
+      console.info('[AuthDiag] ProtectedRoute: no user, redirecting to /login', {
+        from: location.pathname,
+        hasAuthCurrentUser: Boolean(auth?.currentUser?.uid),
+      });
+    }
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
 
   if (!user.emailVerified) {
-    console.info('[AuthDiag] ProtectedRoute: unverified user, redirecting to /verify-email', {
-      uid: user.uid,
-    });
+    if (import.meta.env.DEV) {
+      console.info('[AuthDiag] ProtectedRoute: unverified user, redirecting to /verify-email', {
+        uid: user.uid,
+      });
+    }
     return <Navigate to="/verify-email" state={{ from: location.pathname }} replace />;
   }
 
@@ -50,7 +56,11 @@ export function GuestOnlyRoute({ children }) {
 
   if (user && !holdAuthRedirect) {
     const dest = user.emailVerified ? '/dashboard' : '/verify-email';
-    console.info('[AuthDiag] GuestOnlyRoute: authenticated user redirecting to', dest);
+    if (import.meta.env.DEV) {
+      console.info('[AuthDiag] GuestOnlyRoute: authenticated user redirecting to', dest, {
+        uid: user.uid,
+      });
+    }
     return <Navigate to={dest} replace />;
   }
 

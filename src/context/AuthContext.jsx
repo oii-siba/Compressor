@@ -65,6 +65,60 @@ function mapFirebaseError(err) {
   }
 }
 
+const GOOGLE_REDIRECT_MARKER = 'compressor_google_redirect_pending';
+
+function isMobileBrowser() {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+}
+
+function setGoogleRedirectMarker(triggerCode) {
+  try {
+    sessionStorage.setItem(
+      GOOGLE_REDIRECT_MARKER,
+      JSON.stringify({ triggerCode: triggerCode || 'redirect', startedAt: Date.now() })
+    );
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+function consumeGoogleRedirectMarker() {
+  try {
+    const raw = sessionStorage.getItem(GOOGLE_REDIRECT_MARKER);
+    if (!raw) return null;
+    sessionStorage.removeItem(GOOGLE_REDIRECT_MARKER);
+    return JSON.parse(raw);
+  } catch {
+    try {
+      sessionStorage.removeItem(GOOGLE_REDIRECT_MARKER);
+    } catch {
+      // Ignore storage errors
+    }
+    return { triggerCode: 'redirect' };
+  }
+}
+
+function clearGoogleRedirectMarker() {
+  try {
+    sessionStorage.removeItem(GOOGLE_REDIRECT_MARKER);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const devDiag = (...args) => {
+  if (import.meta.env.DEV) {
+    console.info('[AuthDiag]', ...args);
+  }
+};
+
+const devDiagError = (...args) => {
+  if (import.meta.env.DEV) {
+    console.error('[AuthDiag]', ...args);
+  }
+};
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
@@ -98,13 +152,15 @@ export function AuthProvider({ children }) {
       .then(async (result) => {
         if (!isMounted) return;
         if (result?.user) {
+          clearGoogleRedirectMarker();
           const isGoogleProvider = result.user.providerData?.some(
             (p) => p?.providerId === 'google.com'
           );
-          console.info('[AuthDiag] getRedirectResult returned user:', {
+          devDiag('getRedirectResult returned user:', {
             uid: result.user.uid,
             emailVerified: result.user.emailVerified,
             isGoogleProvider: Boolean(isGoogleProvider),
+            hasAuthCurrentUser: Boolean(auth.currentUser?.uid),
           });
           setUser({
             uid: result.user.uid,
@@ -116,10 +172,22 @@ export function AuthProvider({ children }) {
           });
           setLoading(false);
           ensureUserDocument(result.user).catch(() => {});
+        } else {
+          const pendingRedirect = consumeGoogleRedirectMarker();
+          devDiag('getRedirectResult returned null', {
+            hasAuthCurrentUser: Boolean(auth.currentUser?.uid),
+            hadPendingRedirect: Boolean(pendingRedirect),
+          });
+          if (pendingRedirect && !auth.currentUser) {
+            setAuthRedirectError(
+              `Google sign-in redirect did not complete because your browser blocked cross-origin session storage (${pendingRedirect.triggerCode || 'redirect'}). Please allow popups for this site and try again, or sign in with Email & Password.`
+            );
+          }
         }
       })
       .catch((err) => {
-        console.error('[AuthDiag] getRedirectResult error:', err?.code || err?.message);
+        clearGoogleRedirectMarker();
+        devDiagError('getRedirectResult error:', err?.code || err?.message);
         if (err?.code === 'auth/account-exists-with-different-credential') {
           const pendingCred = GoogleAuthProvider.credentialFromError(err);
           const conflictEmail = err?.customData?.email || '';
@@ -143,10 +211,11 @@ export function AuthProvider({ children }) {
         const isGoogleProvider = firebaseUser.providerData?.some(
           (p) => p?.providerId === 'google.com'
         );
-        console.info('[AuthDiag] onAuthStateChanged signed in:', {
+        devDiag('onAuthStateChanged signed in:', {
           uid: firebaseUser.uid,
           emailVerified: firebaseUser.emailVerified,
           isGoogleProvider: Boolean(isGoogleProvider),
+          hasAuthCurrentUser: Boolean(auth.currentUser?.uid),
         });
         setUser({
           uid: firebaseUser.uid,
@@ -167,7 +236,9 @@ export function AuthProvider({ children }) {
           })
           .catch(() => {});
       } else {
-        console.info('[AuthDiag] onAuthStateChanged: signed out');
+        devDiag('onAuthStateChanged: signed out', {
+          hasAuthCurrentUser: Boolean(auth.currentUser?.uid),
+        });
         if (isMounted && !auth.currentUser) {
           setUser(null);
           setUserProfile(null);
@@ -265,19 +336,20 @@ export function AuthProvider({ children }) {
     googleInFlightRef.current = true;
     setAuthRedirectError(null);
     setPendingGoogleLink(null);
-    console.info('[AuthDiag] Starting Google signInWithPopup');
+    devDiag('Starting Google signInWithPopup');
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
       const isGoogleProvider = cred.user.providerData?.some(
         (p) => p?.providerId === 'google.com'
       );
-      console.info('[AuthDiag] Google popup completed:', {
+      devDiag('Google popup completed:', {
         uid: cred.user?.uid,
         emailVerified: cred.user?.emailVerified,
         isGoogleProvider: Boolean(isGoogleProvider),
         providerId: cred?.providerId || null,
         hasOAuthCredential: Boolean(oauthCred),
+        hasAuthCurrentUser: Boolean(auth.currentUser?.uid),
       });
       setUser({
         uid: cred.user.uid,
@@ -293,7 +365,7 @@ export function AuthProvider({ children }) {
       return cred.user;
     } catch (err) {
       const code = err?.code || '';
-      console.error('[AuthDiag] Google sign-in error:', code || err?.message);
+      devDiagError('Google sign-in error:', code || err?.message);
       if (code === 'auth/account-exists-with-different-credential') {
         const pendingCred = GoogleAuthProvider.credentialFromError(err);
         const conflictEmail = err?.customData?.email || '';
@@ -301,16 +373,19 @@ export function AuthProvider({ children }) {
           setPendingGoogleLink({ email: conflictEmail, credential: pendingCred });
         }
       }
-      if (
-        code === 'auth/popup-blocked' ||
+      const shouldFallbackToRedirect =
         code === 'auth/operation-not-supported-in-this-environment' ||
-        code === 'auth/web-storage-unsupported'
-      ) {
-        console.info('[AuthDiag] Falling back to signInWithRedirect due to:', code);
+        code === 'auth/web-storage-unsupported' ||
+        (code === 'auth/popup-blocked' && isMobileBrowser());
+
+      if (shouldFallbackToRedirect) {
+        devDiag('Falling back to signInWithRedirect due to:', code);
+        setGoogleRedirectMarker(code);
         try {
           await signInWithRedirect(auth, googleProvider);
           return { redirected: true };
         } catch (redirectErr) {
+          clearGoogleRedirectMarker();
           throw new Error(mapFirebaseError(redirectErr));
         }
       }
