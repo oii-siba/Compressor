@@ -93,6 +93,15 @@ export function AuthProvider({ children }) {
 
     getRedirectResult(auth)
       .then(async (result) => {
+        let wasRedirectPending = false;
+        try {
+          wasRedirectPending =
+            sessionStorage.getItem('compressor_google_redirect_pending') === '1';
+          sessionStorage.removeItem('compressor_google_redirect_pending');
+        } catch {
+          // Ignore storage access errors
+        }
+
         if (result?.user) {
           const isGoogleProvider = result.user.providerData?.some(
             (p) => p?.providerId === 'google.com'
@@ -111,6 +120,13 @@ export function AuthProvider({ children }) {
             raw: result.user,
           });
           ensureUserDocument(result.user).catch(() => {});
+        } else if (wasRedirectPending && !auth.currentUser) {
+          console.warn(
+            '[AuthDiag] Redirect returned without user — browser may have blocked third-party storage/cookies for firebaseapp.com.'
+          );
+          setAuthRedirectError(
+            'Google sign-in redirect did not complete. Please allow popups or third-party cookies for this site and try again.'
+          );
         }
       })
       .catch((err) => {
@@ -297,6 +313,11 @@ export function AuthProvider({ children }) {
         code === 'auth/internal-error'
       ) {
         console.info('[AuthDiag] Falling back to signInWithRedirect due to:', code);
+        try {
+          sessionStorage.setItem('compressor_google_redirect_pending', '1');
+        } catch {
+          // Ignore storage access errors
+        }
         await signInWithRedirect(auth, googleProvider);
         return { redirected: true };
       }
