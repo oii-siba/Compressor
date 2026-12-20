@@ -65,8 +65,8 @@ self.addEventListener('fetch', (event) => {
   // Never intercept cross-origin requests (Firebase, Google OAuth, Fonts, etc.)
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept or cache API routes or Firebase Auth handler routes
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__/auth/')) {
+  // Never intercept or cache API routes or Firebase Auth/helper routes
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__/')) {
     return;
   }
 
