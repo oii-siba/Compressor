@@ -9,6 +9,8 @@ import {
   History,
   LogOut,
   ChevronDown,
+  FileArchive,
+  RefreshCw,
 } from 'lucide-react';
 import { CompressorLogoMark, CompressorWordmark } from './CompressorLogo';
 import { useAuth } from '../context/AuthContext';
@@ -24,13 +26,17 @@ const NAV_LINKS = [
 
 export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [dashboardMenuOpen, setDashboardMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [dotStyle, setDotStyle] = useState({ left: 0, visible: false });
 
   const navRef = useRef(null);
   const linkRefs = useRef({});
+  const dashboardDropdownRef = useRef(null);
   const dropdownRef = useRef(null);
   const headerRef = useRef(null);
+  const dashboardCloseTimerRef = useRef(null);
+  const profileCloseTimerRef = useRef(null);
 
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -83,11 +89,15 @@ export default function Navbar() {
 
   useEffect(() => {
     setMobileOpen(false);
+    setDashboardMenuOpen(false);
     setProfileMenuOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
     const onClickOutside = (e) => {
+      if (dashboardDropdownRef.current && !dashboardDropdownRef.current.contains(e.target)) {
+        setDashboardMenuOpen(false);
+      }
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
         setProfileMenuOpen(false);
       }
@@ -96,8 +106,46 @@ export default function Navbar() {
       }
     };
     document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', onClickOutside);
+      if (dashboardCloseTimerRef.current) clearTimeout(dashboardCloseTimerRef.current);
+      if (profileCloseTimerRef.current) clearTimeout(profileCloseTimerRef.current);
+    };
   }, []);
+
+  const openDashboardMenu = () => {
+    if (dashboardCloseTimerRef.current) {
+      clearTimeout(dashboardCloseTimerRef.current);
+      dashboardCloseTimerRef.current = null;
+    }
+    prefetchAuthRoutes();
+    setProfileMenuOpen(false);
+    setDashboardMenuOpen(true);
+  };
+
+  const scheduleCloseDashboardMenu = () => {
+    if (dashboardCloseTimerRef.current) clearTimeout(dashboardCloseTimerRef.current);
+    dashboardCloseTimerRef.current = setTimeout(() => {
+      setDashboardMenuOpen(false);
+    }, 140);
+  };
+
+  const openProfileMenu = () => {
+    if (profileCloseTimerRef.current) {
+      clearTimeout(profileCloseTimerRef.current);
+      profileCloseTimerRef.current = null;
+    }
+    prefetchAuthRoutes();
+    setDashboardMenuOpen(false);
+    setProfileMenuOpen(true);
+  };
+
+  const scheduleCloseProfileMenu = () => {
+    if (profileCloseTimerRef.current) clearTimeout(profileCloseTimerRef.current);
+    profileCloseTimerRef.current = setTimeout(() => {
+      setProfileMenuOpen(false);
+    }, 140);
+  };
 
   const prefersReducedMotion =
     typeof window !== 'undefined' &&
@@ -164,27 +212,120 @@ export default function Navbar() {
         <div className="hidden lg:flex items-center gap-3 shrink-0">
           {user ? (
             <>
-              <NavLink
-                ref={(el) => {
-                  linkRefs.current['/dashboard'] = el;
+              <div
+                className="relative"
+                ref={dashboardDropdownRef}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse') openDashboardMenu();
                 }}
-                to="/dashboard"
-                onMouseEnter={prefetchAuthRoutes}
-                onFocus={prefetchAuthRoutes}
-                className={() => getLinkClass('/dashboard')}
+                onPointerLeave={(e) => {
+                  if (e.pointerType === 'mouse') scheduleCloseDashboardMenu();
+                }}
               >
-                <span className="inline-flex items-center gap-1">
-                  <LayoutDashboard className="w-3.5 h-3.5" />
-                  <span>Dashboard</span>
-                </span>
-              </NavLink>
+                <NavLink
+                  ref={(el) => {
+                    linkRefs.current['/dashboard'] = el;
+                  }}
+                  to="/dashboard"
+                  onFocus={prefetchAuthRoutes}
+                  onClick={(e) => {
+                    prefetchAuthRoutes();
+                    if (
+                      typeof window !== 'undefined' &&
+                      window.matchMedia('(hover: none)').matches &&
+                      !dashboardMenuOpen
+                    ) {
+                      e.preventDefault();
+                      setProfileMenuOpen(false);
+                      setDashboardMenuOpen(true);
+                    } else {
+                      setDashboardMenuOpen(false);
+                    }
+                  }}
+                  aria-expanded={dashboardMenuOpen}
+                  aria-haspopup="menu"
+                  className={() => getLinkClass('/dashboard')}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <LayoutDashboard className="w-3.5 h-3.5" />
+                    <span>Dashboard</span>
+                    <ChevronDown
+                      className={`w-3 h-3 opacity-80 transition-transform duration-200 ${
+                        dashboardMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </NavLink>
 
-              <div className="relative" ref={dropdownRef}>
+                <div
+                  role="menu"
+                  aria-hidden={!dashboardMenuOpen}
+                  className={`absolute left-0 top-full pt-2 w-48 z-50 transition-all duration-200 ease-out origin-top motion-reduce:transition-none motion-reduce:transform-none ${
+                    dashboardMenuOpen
+                      ? 'opacity-100 translate-y-0 scale-100 visible pointer-events-auto'
+                      : 'opacity-0 -translate-y-1.5 scale-[0.98] invisible pointer-events-none'
+                  }`}
+                >
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl py-1.5">
+                    <Link
+                      to="/dashboard"
+                      role="menuitem"
+                      tabIndex={dashboardMenuOpen ? 0 : -1}
+                      onClick={() => setDashboardMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-4 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <LayoutDashboard className="w-4 h-4 text-[#F4511E]" />
+                      <span>Overview</span>
+                    </Link>
+                    <Link
+                      to="/history"
+                      role="menuitem"
+                      tabIndex={dashboardMenuOpen ? 0 : -1}
+                      onClick={() => setDashboardMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-4 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <History className="w-4 h-4 text-slate-400" />
+                      <span>File History</span>
+                    </Link>
+                    <Link
+                      to="/compress"
+                      role="menuitem"
+                      tabIndex={dashboardMenuOpen ? 0 : -1}
+                      onClick={() => setDashboardMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-4 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <FileArchive className="w-4 h-4 text-slate-400" />
+                      <span>Compressor</span>
+                    </Link>
+                    <Link
+                      to="/convert"
+                      role="menuitem"
+                      tabIndex={dashboardMenuOpen ? 0 : -1}
+                      onClick={() => setDashboardMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-4 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <RefreshCw className="w-4 h-4 text-slate-400" />
+                      <span>Converter</span>
+                    </Link>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                className="relative"
+                ref={dropdownRef}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse') openProfileMenu();
+                }}
+                onPointerLeave={(e) => {
+                  if (e.pointerType === 'mouse') scheduleCloseProfileMenu();
+                }}
+              >
                 <button
                   type="button"
-                  onMouseEnter={prefetchAuthRoutes}
                   onClick={() => {
                     prefetchAuthRoutes();
+                    setDashboardMenuOpen(false);
                     setProfileMenuOpen((prev) => !prev);
                   }}
                   aria-expanded={profileMenuOpen}
@@ -193,17 +334,27 @@ export default function Navbar() {
                 >
                   <User className="w-3.5 h-3.5" />
                   <span className="max-w-[90px] truncate">{user.name.split(' ')[0]}</span>
-                  <ChevronDown className="w-3.5 h-3.5 opacity-90" />
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 opacity-90 transition-transform duration-200 ${
+                      profileMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
 
-                {profileMenuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl py-1.5 z-50"
-                  >
+                <div
+                  role="menu"
+                  aria-hidden={!profileMenuOpen}
+                  className={`absolute right-0 top-full pt-2 w-48 z-50 transition-all duration-200 ease-out origin-top-right motion-reduce:transition-none motion-reduce:transform-none ${
+                    profileMenuOpen
+                      ? 'opacity-100 translate-y-0 scale-100 visible pointer-events-auto'
+                      : 'opacity-0 -translate-y-1.5 scale-[0.98] invisible pointer-events-none'
+                  }`}
+                >
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl py-1.5">
                     <Link
                       to="/profile"
                       role="menuitem"
+                      tabIndex={profileMenuOpen ? 0 : -1}
                       onClick={() => {
                         setProfileMenuOpen(false);
                       }}
@@ -215,6 +366,7 @@ export default function Navbar() {
                     <Link
                       to="/settings"
                       role="menuitem"
+                      tabIndex={profileMenuOpen ? 0 : -1}
                       onClick={() => {
                         setProfileMenuOpen(false);
                       }}
@@ -226,6 +378,7 @@ export default function Navbar() {
                     <Link
                       to="/history"
                       role="menuitem"
+                      tabIndex={profileMenuOpen ? 0 : -1}
                       onClick={() => {
                         setProfileMenuOpen(false);
                       }}
@@ -238,6 +391,7 @@ export default function Navbar() {
                     <button
                       type="button"
                       role="menuitem"
+                      tabIndex={profileMenuOpen ? 0 : -1}
                       onClick={() => {
                         setProfileMenuOpen(false);
                         navigate('/', { replace: true });
@@ -249,7 +403,7 @@ export default function Navbar() {
                       <span>Logout</span>
                     </button>
                   </div>
-                )}
+                </div>
               </div>
             </>
           ) : (
