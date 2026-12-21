@@ -64,7 +64,15 @@ export default React.memo(function LandingFooterSection() {
 
         {/* Right: Creator Credit */}
         <p className="font-medium text-slate-600 dark:text-slate-300">
-          Made with <span aria-label="love">❤️</span> by Siba
+          Made with <span aria-label="love">❤️</span> by{' '}
+          <a
+            href="https://github.com/oii-siba"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-[#F4511E] hover:underline underline-offset-4 transition-colors"
+          >
+            Siba
+          </a>
         </p>
       </footer>
     </div>
