@@ -12,19 +12,18 @@ import {
   FileArchive,
   RefreshCw,
   Code2,
-  BookOpen,
-  Activity,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { CompressorLogoMark, CompressorWordmark } from './CompressorLogo';
 import { useAuth } from '../context/AuthContext';
+import { useSettings } from '../context/SettingsContext';
 import { prefetchAuthRoutes } from '../utils/prefetchRoutes';
 
 const NAV_LINKS = [
   { label: 'Compressor', to: '/compress', icon: FileArchive },
   { label: 'Converter', to: '/convert', icon: RefreshCw },
   { label: 'Developers', to: '/developers', icon: Code2 },
-  { label: 'Glossary', to: '/glossary', icon: BookOpen },
-  { label: 'Status', to: '/status', icon: Activity },
 ];
 
 export default function Navbar() {
@@ -42,6 +41,14 @@ export default function Navbar() {
   const profileCloseTimerRef = useRef(null);
 
   const { user, logout } = useAuth();
+  const settingsCtx = useSettings();
+  const isDark = settingsCtx?.settings?.theme === 'dark';
+  const toggleTheme = () => {
+    settingsCtx?.setSettings?.((prev) => ({
+      ...prev,
+      theme: prev.theme === 'dark' ? 'light' : 'dark',
+    }));
+  };
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -187,7 +194,7 @@ export default function Navbar() {
       <nav
         ref={navRef}
         aria-label="Primary navigation"
-        className="relative w-full max-w-[1040px] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-[0_4px_24px_rgba(15,23,42,0.06)] px-3 sm:px-5 py-2 flex items-center justify-between gap-2"
+        className="relative w-full max-w-[920px] bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl rounded-full border border-white/80 dark:border-slate-700/80 ring-1 ring-orange-200/50 dark:ring-slate-700/60 shadow-[0_14px_40px_rgba(15,23,42,0.08),0_4px_22px_rgba(244,81,30,0.12)] px-4 sm:px-5 py-2 flex items-center justify-between gap-3"
       >
         {/* Single Moving Active Dot Indicator */}
         <span
@@ -213,7 +220,7 @@ export default function Navbar() {
         </Link>
 
         {/* Center: Navigation Links */}
-        <ul className="hidden lg:flex items-center gap-5 xl:gap-6">
+        <ul className="hidden lg:flex items-center gap-6 xl:gap-7">
           {NAV_LINKS.map((item) => (
             <li key={item.label}>
               <NavLink
@@ -229,8 +236,8 @@ export default function Navbar() {
           ))}
         </ul>
 
-        {/* Right: Auth or Dashboard + Profile Dropdown */}
-        <div className="hidden lg:flex items-center gap-3 shrink-0">
+        {/* Right: Auth or Dashboard + Divider + Theme Toggle + Profile Dropdown */}
+        <div className="hidden lg:flex items-center gap-2.5 shrink-0">
           {user ? (
             <>
               <div
@@ -265,7 +272,14 @@ export default function Navbar() {
                   }}
                   aria-expanded={dashboardMenuOpen}
                   aria-haspopup="menu"
-                  className={() => getLinkClass('/dashboard')}
+                  className={() => {
+                    const active = isRouteActive('/dashboard');
+                    return `relative inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[13px] font-semibold transition-all duration-150 whitespace-nowrap ${
+                      active
+                        ? 'text-[#F4511E] bg-orange-100/90 dark:bg-orange-950/50 ring-1 ring-orange-300/80 dark:ring-orange-700/70 shadow-[0_2px_10px_rgba(244,81,30,0.14)]'
+                        : 'text-[#e64a19] dark:text-orange-300 bg-orange-50/90 dark:bg-orange-950/30 ring-1 ring-orange-200/75 dark:ring-orange-800/50 hover:bg-orange-100/80 dark:hover:bg-orange-950/50'
+                    }`;
+                  }}
                 >
                   <span className="inline-flex items-center gap-1">
                     <LayoutDashboard className="w-3.5 h-3.5" />
@@ -332,6 +346,21 @@ export default function Navbar() {
                 </div>
               </div>
 
+              <span
+                aria-hidden="true"
+                className="h-5 w-px bg-slate-200/90 dark:bg-slate-700/80 mx-0.5"
+              />
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+                title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="w-8 h-8 rounded-full inline-flex items-center justify-center border border-slate-200/80 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/80 text-slate-600 dark:text-amber-300 hover:text-[#F4511E] dark:hover:text-amber-200 hover:border-orange-200 dark:hover:border-slate-600 transition-all active:scale-95"
+              >
+                {isDark ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+              </button>
+
               <div
                 className="relative"
                 ref={dropdownRef}
@@ -351,7 +380,7 @@ export default function Navbar() {
                   }}
                   aria-expanded={profileMenuOpen}
                   aria-haspopup="menu"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#ff5d2b] to-[#eb4417] hover:from-[#ff6a3c] hover:to-[#e03e12] text-white text-[13px] font-semibold px-3.5 py-1.5 shadow-[0_3px_10px_rgba(239,68,23,0.3)] transition-all"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#ff6a2b] via-[#f4511e] to-[#ea3c12] hover:brightness-105 text-white text-[13px] font-semibold px-4 py-1.5 shadow-[0_6px_18px_rgba(244,81,30,0.36)] transition-all hover:-translate-y-[1px] active:scale-[0.98]"
                 >
                   <User className="w-3.5 h-3.5" />
                   <span className="max-w-[90px] truncate">{user.name.split(' ')[0]}</span>
@@ -435,9 +464,22 @@ export default function Navbar() {
               >
                 Sign In
               </Link>
+              <span
+                aria-hidden="true"
+                className="h-5 w-px bg-slate-200/90 dark:bg-slate-700/80 mx-0.5"
+              />
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+                title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="w-8 h-8 rounded-full inline-flex items-center justify-center border border-slate-200/80 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/80 text-slate-600 dark:text-amber-300 hover:text-[#F4511E] dark:hover:text-amber-200 hover:border-orange-200 dark:hover:border-slate-600 transition-all active:scale-95"
+              >
+                {isDark ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+              </button>
               <Link
                 to="/signup"
-                className="inline-flex items-center justify-center rounded-xl bg-gradient-to-b from-[#ff5d2b] to-[#eb4417] hover:from-[#ff6a3c] hover:to-[#e03e12] text-white text-[13px] font-semibold px-4 py-2 shadow-[0_3px_10px_rgba(239,68,23,0.3)] transition-all active:scale-[0.98] whitespace-nowrap"
+                className="inline-flex items-center justify-center rounded-full bg-gradient-to-b from-[#ff5d2b] to-[#eb4417] hover:from-[#ff6a3c] hover:to-[#e03e12] text-white text-[13px] font-semibold px-4 py-2 shadow-[0_6px_16px_rgba(239,68,23,0.32)] transition-all hover:-translate-y-[1px] active:scale-[0.98] whitespace-nowrap"
               >
                 Get Started
               </Link>
@@ -445,18 +487,28 @@ export default function Navbar() {
           )}
         </div>
 
-        {/* Mobile / Tablet Menu Toggle */}
-        <button
-          type="button"
-          onClick={() => {
-            setMobileOpen((prev) => !prev);
-          }}
-          className="lg:hidden p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          aria-label="Toggle menu"
-          aria-expanded={mobileOpen}
-        >
-          {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
+        {/* Mobile / Tablet Theme Toggle + Menu Toggle */}
+        <div className="lg:hidden flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="p-1.5 rounded-full border border-slate-200/80 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/80 text-slate-600 dark:text-amber-300 hover:text-[#F4511E] transition-colors"
+          >
+            {isDark ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen((prev) => !prev);
+            }}
+            className="p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            aria-label="Toggle menu"
+            aria-expanded={mobileOpen}
+          >
+            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
       </nav>
 
       {/* Mobile Backdrop Overlay */}

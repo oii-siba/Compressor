@@ -59,28 +59,31 @@ const TOOL_CARDS = [
 export default function ToolsPage() {
   return (
     <PageShell>
-      <div className="max-w-[980px] w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
-        <div className="text-center mb-8">
-          <h1 className="font-serif font-bold text-3xl sm:text-4xl text-slate-900 dark:text-white">
+      <div className="saas-section-reveal max-w-[980px] w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
+        <div className="text-center mb-9">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-200/70 dark:border-orange-800/60 px-3 py-1 text-[11px] font-semibold text-[#d93d0e] dark:text-orange-300 mb-3">
+            All-in-One Media Suite
+          </span>
+          <h1 className="font-serif font-bold text-3xl sm:text-4xl text-slate-900 dark:text-white tracking-[-0.02em]">
             All Compression &amp; Conversion Tools
           </h1>
-          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-2.5 text-sm text-slate-500 dark:text-slate-400 max-w-lg mx-auto">
             Choose a specialized tool below to start processing your files immediately.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
           {TOOL_CARDS.map((tool) => {
             const Icon = tool.icon;
             return (
               <Link
                 key={tool.title}
                 to={tool.to}
-                className="group bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs hover:shadow-md hover:border-[#f24e1e]/40 transition-all flex flex-col justify-between"
+                className="saas-card group bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-[0_4px_18px_rgba(15,23,42,0.04)] hover:border-[#f24e1e]/40 flex flex-col justify-between active:scale-[0.99]"
               >
                 <div>
                   <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3.5 ${tool.color}`}
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center mb-4 ring-1 ring-inset ring-black/5 dark:ring-white/10 transition-transform duration-200 group-hover:scale-105 ${tool.color}`}
                   >
                     <Icon className="w-5 h-5" />
                   </div>

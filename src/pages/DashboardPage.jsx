@@ -334,42 +334,42 @@ export default function DashboardPage() {
             ))
           ) : (
             <>
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <div className="saas-card bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)]">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
                   <span>Total Processed Files</span>
                   <Files className="w-4 h-4 text-[#f24e1e]" />
                 </div>
-                <p className="mt-2 font-serif text-3xl font-bold text-slate-900 dark:text-white">
+                <p className="mt-2 font-serif text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
                   {stats.totalFiles}
                 </p>
               </div>
 
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <div className="saas-card bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)]">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
                   <span>Total Space Saved</span>
-                  <HardDrive className="w-4 h-4 text-emerald-600" />
+                  <HardDrive className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 </div>
-                <p className="mt-2 font-serif text-3xl font-bold text-emerald-600">
+                <p className="mt-2 font-serif text-3xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                   {formatBytes(stats.totalSaved)}
                 </p>
               </div>
 
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <div className="saas-card bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)]">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
                   <span>Total Compressions</span>
                   <FileArchive className="w-4 h-4 text-orange-500" />
                 </div>
-                <p className="mt-2 font-serif text-3xl font-bold text-slate-900 dark:text-white">
+                <p className="mt-2 font-serif text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
                   {stats.totalCompressions}
                 </p>
               </div>
 
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <div className="saas-card bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)]">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
                   <span>Total Conversions</span>
-                  <ArrowLeftRight className="w-4 h-4 text-blue-600" />
+                  <ArrowLeftRight className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 </div>
-                <p className="mt-2 font-serif text-3xl font-bold text-slate-900 dark:text-white">
+                <p className="mt-2 font-serif text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
                   {stats.totalConversions}
                 </p>
               </div>

@@ -85,11 +85,11 @@ export default function HowItWorksSection() {
       <div className="text-center max-w-[600px] mx-auto mb-9">
         <h2
           id="how-compressor-works-heading"
-          className="font-serif font-bold text-[28px] sm:text-[36px] text-[#1e1a17] dark:text-white leading-tight tracking-[-0.02em]"
+          className="font-serif font-bold text-[28px] sm:text-[36px] text-[#1e1a17] dark:text-white leading-[1.15] tracking-[-0.025em]"
         >
-          How Compressor Works
+          How <span className="saas-heading-accent">Compressor</span> Works
         </h2>
-        <p className="mt-2 text-[14px] sm:text-[15px] text-slate-500 dark:text-slate-400">
+        <p className="mt-2.5 text-[14px] sm:text-[15px] text-slate-500 dark:text-slate-400 leading-relaxed">
           From upload to download, optimize your files in just a few simple steps.
         </p>
       </div>

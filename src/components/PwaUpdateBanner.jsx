@@ -25,7 +25,7 @@ export default function PwaUpdateBanner() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl border border-orange-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xl flex items-start gap-3"
+          className="saas-section-reveal fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl border border-orange-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-4 shadow-[0_14px_36px_rgba(244,81,30,0.14),0_6px_18px_rgba(15,23,42,0.08)] flex items-start gap-3"
         >
           <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#FF6D00] to-[#F4511E] text-white flex items-center justify-center shrink-0">
             <RefreshCw className="w-4 h-4" />

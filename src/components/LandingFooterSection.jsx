@@ -8,24 +8,28 @@ export default React.memo(function LandingFooterSection() {
       {/* Final CTA Card */}
       <section
         aria-labelledby="final-cta-heading"
-        className="bg-[#FFFAF7] dark:bg-slate-900 rounded-[24px] border border-slate-200/80 dark:border-slate-800 shadow-[0_14px_40px_rgba(15,23,42,0.06)] px-6 sm:px-12 py-12 sm:py-16 text-center"
+        className="relative overflow-hidden bg-gradient-to-b from-[#FFFAF7] to-white dark:from-slate-900 dark:to-slate-900 rounded-[24px] border border-orange-100/90 dark:border-slate-800 shadow-[0_18px_48px_rgba(244,81,30,0.08),0_6px_20px_rgba(15,23,42,0.04)] px-6 sm:px-12 py-12 sm:py-16 text-center"
       >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-[420px] h-40 rounded-full bg-orange-400/15 blur-3xl"
+        />
         <h2
           id="final-cta-heading"
-          className="font-serif font-bold text-[28px] sm:text-[40px] text-[#141414] dark:text-white leading-tight tracking-[-0.02em]"
+          className="relative font-serif font-bold text-[28px] sm:text-[40px] text-[#141414] dark:text-white leading-[1.14] tracking-[-0.025em]"
         >
-          Ready to optimize your media?
+          Ready to <span className="saas-heading-accent">optimize</span> your media?
         </h2>
 
-        <p className="mt-3.5 text-[14px] sm:text-[15.5px] text-slate-500 dark:text-slate-400 max-w-[540px] mx-auto leading-relaxed">
+        <p className="relative mt-3.5 text-[14px] sm:text-[15.5px] text-slate-500 dark:text-slate-400 max-w-[540px] mx-auto leading-relaxed">
           Get started now with zero limitations. Images and videos stay 100% locally saved inside
           your device.
         </p>
 
-        <div className="mt-7">
+        <div className="relative mt-7">
           <Link
             to="/compress"
-            className="inline-flex items-center justify-center rounded-full bg-[#141414] hover:bg-black dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-white text-[12px] font-bold tracking-[0.08em] uppercase px-8 py-4 shadow-[0_10px_24px_rgba(20,20,20,0.18)] transition-all hover:-translate-y-0.5 active:scale-[0.98]"
+            className="inline-flex items-center justify-center rounded-full bg-gradient-to-b from-[#ff5d2b] to-[#eb4417] hover:from-[#ff6a3c] hover:to-[#e03e12] text-white text-[12px] font-bold tracking-[0.08em] uppercase px-8 py-4 shadow-[0_10px_26px_rgba(239,68,23,0.3)] transition-all hover:-translate-y-0.5 active:scale-[0.98]"
           >
             START COMPRESSING
           </Link>
