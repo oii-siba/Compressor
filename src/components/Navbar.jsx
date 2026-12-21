@@ -11,17 +11,20 @@ import {
   ChevronDown,
   FileArchive,
   RefreshCw,
+  Code2,
+  BookOpen,
+  Activity,
 } from 'lucide-react';
 import { CompressorLogoMark, CompressorWordmark } from './CompressorLogo';
 import { useAuth } from '../context/AuthContext';
 import { prefetchAuthRoutes } from '../utils/prefetchRoutes';
 
 const NAV_LINKS = [
-  { label: 'Compressor', to: '/compress' },
-  { label: 'Converter', to: '/convert' },
-  { label: 'Developers', to: '/developers' },
-  { label: 'Glossary', to: '/glossary' },
-  { label: 'Status', to: '/status' },
+  { label: 'Compressor', to: '/compress', icon: FileArchive },
+  { label: 'Converter', to: '/convert', icon: RefreshCw },
+  { label: 'Developers', to: '/developers', icon: Code2 },
+  { label: 'Glossary', to: '/glossary', icon: BookOpen },
+  { label: 'Status', to: '/status', icon: Activity },
 ];
 
 export default function Navbar() {
@@ -105,13 +108,31 @@ export default function Navbar() {
         setMobileOpen(false);
       }
     };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setMobileOpen(false);
+        setDashboardMenuOpen(false);
+        setProfileMenuOpen(false);
+      }
+    };
     document.addEventListener('mousedown', onClickOutside);
+    document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('mousedown', onClickOutside);
+      document.removeEventListener('keydown', onKeyDown);
       if (dashboardCloseTimerRef.current) clearTimeout(dashboardCloseTimerRef.current);
       if (profileCloseTimerRef.current) clearTimeout(profileCloseTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!mobileOpen || typeof document === 'undefined') return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileOpen]);
 
   const openDashboardMenu = () => {
     if (dashboardCloseTimerRef.current) {
@@ -438,109 +459,153 @@ export default function Navbar() {
         </button>
       </nav>
 
-      {/* Compact Mobile Dropdown */}
-      {mobileOpen && (
-        <div className="lg:hidden absolute top-[68px] left-4 right-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl p-4 flex flex-col gap-2 z-40">
-          <div className="flex flex-col gap-1">
-            {NAV_LINKS.map((item) => {
-              const active = isRouteActive(item.to);
-              return (
-                <NavLink
-                  key={item.label}
-                  to={item.to}
-                  onClick={() => {
-                    setMobileOpen(false);
-                  }}
-                  className={`flex items-center justify-between text-sm font-medium px-3 py-2 rounded-lg transition-colors ${
-                    active
-                      ? 'text-[#F4511E] font-semibold bg-orange-50/70 dark:bg-orange-950/30'
-                      : 'text-slate-700 dark:text-slate-200 hover:text-[#F4511E] hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {active && <span className="w-1.5 h-1.5 rounded-full bg-[#F4511E]" />}
-                </NavLink>
-              );
-            })}
-          </div>
+      {/* Mobile Backdrop Overlay */}
+      <div
+        aria-hidden="true"
+        onClick={() => setMobileOpen(false)}
+        className={`lg:hidden fixed inset-0 z-30 bg-slate-900/25 dark:bg-slate-950/55 backdrop-blur-[2px] transition-opacity duration-200 motion-reduce:transition-none ${
+          mobileOpen ? 'opacity-100 visible pointer-events-auto' : 'opacity-0 invisible pointer-events-none'
+        }`}
+      />
 
-          <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
-            {user ? (
-              <div className="grid grid-cols-2 gap-1.5">
-                <Link
-                  to="/dashboard"
-                  onClick={() => setMobileOpen(false)}
-                  className={`text-sm font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 ${
-                    isRouteActive('/dashboard')
-                      ? 'text-[#F4511E] bg-orange-50/70 dark:bg-orange-950/30'
-                      : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <LayoutDashboard className="w-4 h-4 shrink-0" />
-                  <span>Dashboard</span>
-                </Link>
-                <Link
-                  to="/history"
-                  onClick={() => setMobileOpen(false)}
-                  className="text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 rounded-lg flex items-center gap-1.5"
-                >
-                  <History className="w-4 h-4 shrink-0 text-slate-400" />
-                  <span>History</span>
-                </Link>
-                <Link
-                  to="/profile"
-                  onClick={() => setMobileOpen(false)}
-                  className="text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 rounded-lg flex items-center gap-1.5"
-                >
-                  <User className="w-4 h-4 shrink-0 text-slate-400" />
-                  <span>Profile</span>
-                </Link>
-                <Link
-                  to="/settings"
-                  onClick={() => setMobileOpen(false)}
-                  className="text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 rounded-lg flex items-center gap-1.5"
-                >
-                  <Settings className="w-4 h-4 shrink-0 text-slate-400" />
-                  <span>Settings</span>
-                </Link>
+      {/* Polished Mobile Navigation Drawer */}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Mobile navigation"
+        aria-hidden={!mobileOpen}
+        className={`lg:hidden fixed inset-x-3 sm:inset-x-6 top-3.5 sm:top-5 z-40 mx-auto max-w-[540px] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-3xl border border-orange-100/90 dark:border-slate-700/80 shadow-[0_20px_50px_rgba(244,81,30,0.12),0_8px_24px_rgba(15,23,42,0.08)] p-4 sm:p-5 flex flex-col gap-3.5 transition-all duration-200 ease-out origin-top motion-reduce:transition-none motion-reduce:transform-none ${
+          mobileOpen
+            ? 'opacity-100 translate-y-0 scale-100 visible pointer-events-auto'
+            : 'opacity-0 -translate-y-2 scale-[0.98] invisible pointer-events-none'
+        }`}
+      >
+        {/* Drawer Header */}
+        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+          <Link
+            to="/"
+            onClick={() => setMobileOpen(false)}
+            className="flex items-center gap-2 focus:outline-none min-w-0"
+            aria-label="compressor home"
+          >
+            <CompressorLogoMark className="w-7 h-7 shrink-0" />
+            <CompressorWordmark className="h-[18px] w-auto text-[#2d313c] dark:text-white" />
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close navigation menu"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-[#F4511E] hover:bg-orange-50 dark:hover:bg-slate-800 active:scale-95 transition-all"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Main Navigation Links */}
+        <div className="flex flex-col gap-1">
+          {NAV_LINKS.map((item) => {
+            const active = isRouteActive(item.to);
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.label}
+                to={item.to}
+                tabIndex={mobileOpen ? 0 : -1}
+                onClick={() => setMobileOpen(false)}
+                className={`min-h-[44px] flex items-center justify-between text-sm font-medium px-3.5 py-2.5 rounded-xl transition-all active:scale-[0.99] ${
+                  active
+                    ? 'text-[#F4511E] font-semibold bg-orange-50/90 dark:bg-orange-950/35 shadow-[inset_0_0_0_1px_rgba(244,81,30,0.14)]'
+                    : 'text-slate-700 dark:text-slate-200 hover:text-[#F4511E] hover:bg-slate-50 dark:hover:bg-slate-800/80'
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      active ? 'text-[#F4511E]' : 'text-slate-400 dark:text-slate-500'
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {active && <span className="w-1.5 h-1.5 rounded-full bg-[#F4511E] shrink-0" />}
+              </NavLink>
+            );
+          })}
+        </div>
+
+        {/* User Dashboard / Auth Section */}
+        <div className="border-t border-slate-100 dark:border-slate-800 pt-3.5">
+          {user ? (
+            <div className="space-y-2.5">
+              <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                Account
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { label: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
+                  { label: 'History', to: '/history', icon: History },
+                  { label: 'Profile', to: '/profile', icon: User },
+                  { label: 'Settings', to: '/settings', icon: Settings },
+                ].map((item) => {
+                  const active = isRouteActive(item.to);
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      tabIndex={mobileOpen ? 0 : -1}
+                      onClick={() => setMobileOpen(false)}
+                      className={`min-h-[44px] text-sm px-3 py-2.5 rounded-xl flex items-center gap-2.5 transition-all active:scale-[0.98] ${
+                        active
+                          ? 'text-[#F4511E] font-semibold bg-orange-50/90 dark:bg-orange-950/35 shadow-[inset_0_0_0_1px_rgba(244,81,30,0.14)]'
+                          : 'font-medium text-slate-700 dark:text-slate-200 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-slate-100/80 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          active ? 'text-[#F4511E]' : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
                 <button
                   type="button"
+                  tabIndex={mobileOpen ? 0 : -1}
                   onClick={() => {
                     setMobileOpen(false);
                     navigate('/', { replace: true });
                     logout();
                   }}
-                  className="text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 px-3 py-2 rounded-lg flex items-center gap-1.5 text-left"
+                  className="col-span-2 min-h-[44px] text-sm font-semibold text-red-600 dark:text-red-400 bg-red-50/60 dark:bg-red-950/20 hover:bg-red-50 dark:hover:bg-red-950/40 border border-red-100/80 dark:border-red-900/40 px-3.5 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
                 >
                   <LogOut className="w-4 h-4 shrink-0" />
                   <span>Logout</span>
                 </button>
               </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Link
-                  to="/login"
-                  onClick={() => {
-                    setMobileOpen(false);
-                  }}
-                  className="text-sm font-medium text-slate-700 dark:text-slate-200 px-3 py-2"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  to="/signup"
-                  onClick={() => {
-                    setMobileOpen(false);
-                  }}
-                  className="flex-1 text-center rounded-xl bg-gradient-to-b from-[#ff5d2b] to-[#eb4417] text-white text-sm font-semibold px-4 py-2.5 shadow-sm"
-                >
-                  Get Started
-                </Link>
-              </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <Link
+                to="/login"
+                tabIndex={mobileOpen ? 0 : -1}
+                onClick={() => setMobileOpen(false)}
+                className="min-h-[44px] inline-flex items-center justify-center text-sm font-semibold text-slate-700 dark:text-slate-200 hover:text-[#F4511E] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 transition-colors"
+              >
+                Sign In
+              </Link>
+              <Link
+                to="/signup"
+                tabIndex={mobileOpen ? 0 : -1}
+                onClick={() => setMobileOpen(false)}
+                className="min-h-[44px] flex-1 inline-flex items-center justify-center text-center rounded-xl bg-gradient-to-b from-[#ff5d2b] to-[#eb4417] hover:from-[#ff6a3c] hover:to-[#e03e12] text-white text-sm font-semibold px-4 py-2.5 shadow-[0_3px_10px_rgba(239,68,23,0.3)] transition-all active:scale-[0.98]"
+              >
+                Get Started
+              </Link>
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </header>
   );
 }
