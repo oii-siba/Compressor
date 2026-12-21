@@ -67,11 +67,6 @@ function mapFirebaseError(err) {
 
 const GOOGLE_REDIRECT_MARKER = 'compressor_google_redirect_pending';
 
-function isMobileBrowser() {
-  if (typeof navigator === 'undefined') return false;
-  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-}
-
 function setGoogleRedirectMarker(triggerCode) {
   try {
     sessionStorage.setItem(
@@ -374,9 +369,9 @@ export function AuthProvider({ children }) {
         }
       }
       const shouldFallbackToRedirect =
+        code === 'auth/popup-blocked' ||
         code === 'auth/operation-not-supported-in-this-environment' ||
-        code === 'auth/web-storage-unsupported' ||
-        (code === 'auth/popup-blocked' && isMobileBrowser());
+        code === 'auth/web-storage-unsupported';
 
       if (shouldFallbackToRedirect) {
         devDiag('Falling back to signInWithRedirect due to:', code);

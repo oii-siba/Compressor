@@ -11,9 +11,17 @@ import {
 import { getFirestore, initializeFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 
+const configuredAuthDomain =
+  import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'compressor-f9d68.firebaseapp.com';
+const resolvedAuthDomain =
+  typeof window !== 'undefined' &&
+  window.location.hostname === 'compressor-app-theta.vercel.app'
+    ? 'compressor-app-theta.vercel.app'
+    : configuredAuthDomain;
+
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'compressor-f9d68.firebaseapp.com',
+  authDomain: resolvedAuthDomain,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
