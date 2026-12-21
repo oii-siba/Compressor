@@ -251,8 +251,8 @@ export default function VerifyEmailPage() {
                   <span>Check your Spam folder if you don&apos;t see the email.</span>
                   <button
                     type="button"
-                    onClick={() => {
-                      logout();
+                    onClick={async () => {
+                      await logout();
                       navigate('/login', { replace: true });
                     }}
                     className="inline-flex items-center gap-1 text-red-600 font-semibold hover:underline"

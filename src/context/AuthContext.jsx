@@ -564,6 +564,7 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     const currentUid = auth?.currentUser?.uid || user?.uid;
     clearUserCache(currentUid);
+    clearGoogleRedirectMarker();
     setUser(null);
     setUserProfile(null);
     setPendingGoogleLink(null);
