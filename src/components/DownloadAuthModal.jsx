@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -125,7 +126,53 @@ export default function DownloadAuthModal({
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined' || typeof window === 'undefined') {
+      return undefined;
+    }
+
+    const scrollY = window.scrollY;
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyStyles = {
+      overflow: body.style.overflow,
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+    };
+
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose?.();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyStyles.overflow;
+      body.style.position = prevBodyStyles.position;
+      body.style.top = prevBodyStyles.top;
+      body.style.left = prevBodyStyles.left;
+      body.style.right = prevBodyStyles.right;
+      body.style.width = prevBodyStyles.width;
+      window.scrollTo({ top: scrollY, behavior: 'instant' in window ? 'instant' : 'auto' });
+    };
+  }, [isOpen, onClose]);
+
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const displayName = pendingDownload?.fileName || 'Processed file';
 
@@ -184,20 +231,20 @@ export default function DownloadAuthModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-[fadeIn_160ms_ease-out]"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overscroll-contain animate-[fadeIn_160ms_ease-out]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="download-auth-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-orange-200/80 dark:border-slate-700 shadow-2xl overflow-hidden"
+        className="w-full max-w-md max-h-[calc(100dvh-32px)] flex flex-col rounded-3xl bg-white dark:bg-slate-900 border border-orange-200/80 dark:border-slate-700 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Orange Gradient Header */}
-        <div className="bg-gradient-to-r from-[#FF6D00] to-[#F4511E] px-5 sm:px-6 py-5 text-white relative">
+        <div className="shrink-0 bg-gradient-to-r from-[#FF6D00] to-[#F4511E] px-5 sm:px-6 py-5 text-white relative">
           <button
             type="button"
             onClick={onClose}
@@ -220,7 +267,7 @@ export default function DownloadAuthModal({
           </h2>
         </div>
 
-        <div className="p-5 sm:p-6 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-5 sm:p-6 space-y-4">
           {/* Processed File Summary Pill */}
           <div className="flex items-center gap-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900 px-3.5 py-2.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -429,6 +476,7 @@ export default function DownloadAuthModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
