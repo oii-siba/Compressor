@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Video,
   FilePlus2,
@@ -12,8 +12,10 @@ import {
   Loader2,
   ShieldCheck,
   RotateCcw,
+  Send,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { setPendingQuickDropFiles } from '../services/quickdrop';
 import { auth } from '../config/firebase';
 import DownloadAuthModal, { useDownloadGate } from './DownloadAuthModal';
 import ProcessingProgressCard from './ProcessingProgressCard';
@@ -36,6 +38,7 @@ function formatDuration(ms) {
 
 export default function VideoCompressorSection() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const fileInputRef = useRef(null);
   const previewUrlRef = useRef(null);
   const resultUrlRef = useRef(null);
@@ -496,14 +499,32 @@ export default function VideoCompressorSection() {
                       <CheckCircle2 className="w-4 h-4" />
                       <span>Video Compression Complete</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => requestDownload(result.downloadUrl, result.processedName)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#f8572a] to-[#ea4315] text-white text-xs font-semibold px-4 py-2 shadow-sm cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download Compressed Video</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {result.blob && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const f = new File([result.blob], result.processedName || 'video.mp4', {
+                              type: result.blob.type || 'video/mp4',
+                            });
+                            setPendingQuickDropFiles([f]);
+                            navigate('/quickdrop');
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 dark:border-orange-800/60 bg-orange-50 dark:bg-orange-950/30 text-[#F4511E] text-xs font-semibold px-3.5 py-2 hover:bg-orange-100/80 transition-colors cursor-pointer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Send with QuickDrop</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => requestDownload(result.downloadUrl, result.processedName)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#f8572a] to-[#ea4315] text-white text-xs font-semibold px-4 py-2 shadow-sm cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download Compressed Video</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs bg-white dark:bg-slate-900 rounded-lg p-3 border border-emerald-200/60 dark:border-slate-800">
