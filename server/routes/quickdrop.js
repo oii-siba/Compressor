@@ -177,10 +177,9 @@ ensureQuickDropDir();
 const storage = multer.diskStorage({
   destination: (req, _file, cb) => {
     try {
-      if (!req.qdSessionId) {
-        req.qdSessionId = crypto.randomBytes(24).toString('base64url');
-      }
-      const dir = path.join(QUICKDROP_ROOT, req.qdSessionId);
+      const targetSid = req.params?.sessionId || req.qdSessionId || crypto.randomBytes(24).toString('base64url');
+      req.qdSessionId = targetSid;
+      const dir = path.join(QUICKDROP_ROOT, targetSid);
       ensureQuickDropDir(dir);
       req.qdDirPath = dir;
       cb(null, dir);
@@ -226,6 +225,194 @@ router.get('/capabilities', (_req, res) => {
       : 'Running on Express temporary transfer storage.',
   });
 });
+
+function sanitizeProposedFiles(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList.slice(0, MAX_FILES).map((item, idx) => ({
+    fileId: String(idx),
+    name: sanitizeFileName(item?.name || `file-${idx + 1}`),
+    size: Math.max(0, Number(item?.size) || 0),
+    mimeType: String(item?.mimeType || 'application/octet-stream').slice(0, 120),
+  }));
+}
+
+function verifyUploadPreconditions(req, res, next) {
+  cleanExpiredQuickDropSessions();
+  const session = sessions.get(req.params.sessionId);
+  const token = String(req.headers['x-sender-token'] || req.query.token || '');
+  if (!session) {
+    return res.status(404).json({ error: 'Transfer session not found.' });
+  }
+  if (!timingSafeEqualStr(session.senderToken, token)) {
+    return res.status(403).json({ error: 'Unauthorized upload request.' });
+  }
+  if (Date.now() >= session.expiresAt || session.status === 'expired') {
+    expireSession(session, 'expired');
+    return res.status(410).json({ error: 'Transfer session has expired.' });
+  }
+  if (session.status === 'cancelled' || session.status === 'declined') {
+    return res.status(409).json({ error: `Cannot send: session was ${session.status}.` });
+  }
+  if (session.status !== 'accepted') {
+    return res.status(409).json({
+      error: 'Receiver must accept the transfer request before sending files.',
+    });
+  }
+  session.status = 'sending';
+  req.qdSession = session;
+  return next();
+}
+
+router.post('/pair', (req, res) => {
+  cleanExpiredQuickDropSessions();
+  const sessionId = crypto.randomBytes(24).toString('base64url');
+  const downloadToken = crypto.randomBytes(24).toString('base64url');
+  const senderToken = crypto.randomBytes(24).toString('base64url');
+  const code = generateUniqueCode();
+  const now = Date.now();
+  const expiresAt = now + SESSION_TTL_MS;
+  const oneTime = Boolean(req.body?.oneTime);
+  const senderDevice =
+    parseDeviceField(req.body?.senderDevice, 'Sender Device') || {
+      type: 'laptop',
+      label: 'Sender Device',
+    };
+  const proposedFiles = sanitizeProposedFiles(req.body?.proposedFiles);
+
+  const session = {
+    sessionId,
+    code,
+    downloadToken,
+    senderToken,
+    createdAt: now,
+    expiresAt,
+    oneTime,
+    status: 'waiting',
+    dirPath: path.join(QUICKDROP_ROOT, sessionId),
+    senderDevice,
+    receiver: null,
+    proposedFiles,
+    files: [],
+    downloadsCount: 0,
+  };
+
+  sessions.set(sessionId, session);
+  codeIndex.set(code, sessionId);
+
+  return res.status(201).json({
+    sessionId,
+    code,
+    downloadToken,
+    senderToken,
+    expiresAt,
+    ttlSeconds: SESSION_TTL_MS / 1000,
+    oneTime,
+    status: session.status,
+    senderDevice: session.senderDevice,
+    receiver: null,
+    proposedFiles: session.proposedFiles,
+    files: [],
+  });
+});
+
+router.post('/sessions/:sessionId/request', (req, res) => {
+  cleanExpiredQuickDropSessions();
+  const session = sessions.get(req.params.sessionId);
+  const token = String(req.body?.token || req.headers['x-sender-token'] || '');
+  if (!session) {
+    return res.status(404).json({ error: 'Session not found.' });
+  }
+  if (!timingSafeEqualStr(session.senderToken, token)) {
+    return res.status(403).json({ error: 'Unauthorized transfer request.' });
+  }
+  if (Date.now() >= session.expiresAt || session.status === 'expired') {
+    expireSession(session, 'expired');
+    return res.status(410).json({ error: 'Session has expired.' });
+  }
+  if (session.status === 'sending' || session.status === 'transfer_completed') {
+    return res.status(409).json({ error: 'A transfer is already in progress or completed.' });
+  }
+  const proposedFiles = sanitizeProposedFiles(req.body?.proposedFiles);
+  if (proposedFiles.length === 0) {
+    return res.status(400).json({ error: 'Select at least one file to request transfer.' });
+  }
+  session.proposedFiles = proposedFiles;
+  session.oneTime = Boolean(req.body?.oneTime);
+  session.status = session.receiver?.connected ? 'request_pending' : 'waiting';
+
+  return res.json({
+    sessionId: session.sessionId,
+    status: session.status,
+    proposedFiles: session.proposedFiles,
+  });
+});
+
+router.post('/sessions/:sessionId/respond', (req, res) => {
+  cleanExpiredQuickDropSessions();
+  const session = sessions.get(req.params.sessionId);
+  const token = String(req.body?.token || '');
+  const decision = String(req.body?.decision || '').toLowerCase();
+
+  if (!session || !timingSafeEqualStr(session.downloadToken, token)) {
+    return res.status(403).json({ error: 'Unauthorized response.' });
+  }
+  if (Date.now() >= session.expiresAt || session.status === 'expired') {
+    expireSession(session, 'expired');
+    return res.status(410).json({ error: 'Session has expired.' });
+  }
+  if (decision !== 'accept' && decision !== 'decline') {
+    return res.status(400).json({ error: 'Decision must be accept or decline.' });
+  }
+  if (decision === 'accept') {
+    session.status = 'accepted';
+  } else {
+    session.status = 'declined';
+  }
+  return res.json({
+    sessionId: session.sessionId,
+    status: session.status,
+  });
+});
+
+router.post(
+  '/sessions/:sessionId/upload',
+  verifyUploadPreconditions,
+  upload.array('files', MAX_FILES),
+  (req, res) => {
+    const session = req.qdSession;
+    const uploadedFiles = req.files || [];
+    if (uploadedFiles.length === 0) {
+      session.status = 'accepted';
+      return res.status(400).json({ error: 'No files were uploaded.' });
+    }
+
+    session.files = uploadedFiles.map((f) => {
+      const [fileId] = f.filename.split('__');
+      const safeName = sanitizeFileName(f.originalname);
+      return {
+        fileId,
+        name: safeName,
+        size: f.size,
+        mimeType: f.mimetype || 'application/octet-stream',
+        storedPath: f.path,
+        downloaded: false,
+      };
+    });
+    session.status = 'transfer_completed';
+
+    return res.status(200).json({
+      sessionId: session.sessionId,
+      status: session.status,
+      files: session.files.map(({ fileId, name, size, mimeType, downloaded }) => ({
+        fileId,
+        name,
+        size,
+        mimeType,
+        downloaded,
+      })),
+    });
+  }
+);
 
 router.post('/sessions', upload.array('files', MAX_FILES), (req, res) => {
   cleanExpiredQuickDropSessions();
@@ -347,7 +534,7 @@ router.post('/resolve', (req, res) => {
   }
 
   if (session.status === 'waiting') {
-    session.status = 'connected';
+    session.status = session.proposedFiles?.length ? 'request_pending' : 'connected';
   }
 
   const receiverDevice =
@@ -372,6 +559,7 @@ router.post('/resolve', (req, res) => {
     oneTime: session.oneTime,
     senderDevice: session.senderDevice,
     receiver: session.receiver,
+    proposedFiles: session.proposedFiles || [],
     files: session.files.map(({ fileId, name, size, mimeType, downloaded }) => ({
       fileId,
       name,
@@ -408,6 +596,7 @@ router.get('/sessions/:sessionId/status', (req, res) => {
     downloadsCount: session.downloadsCount,
     senderDevice: session.senderDevice,
     receiver: session.receiver,
+    proposedFiles: session.proposedFiles || [],
     files: session.files.map(({ fileId, name, size, mimeType, downloaded }) => ({
       fileId,
       name,
@@ -465,7 +654,7 @@ router.get('/sessions/:sessionId/files/:fileId', (req, res) => {
     expireSession(session, 'expired');
     return res.status(410).json({ error: 'Transfer session has expired.' });
   }
-  if (session.status === 'completed' && session.oneTime) {
+  if ((session.status === 'completed' || session.status === 'receiver_downloaded') && session.oneTime) {
     return res.status(410).json({ error: 'This one-time transfer has already been consumed.' });
   }
 
@@ -474,7 +663,6 @@ router.get('/sessions/:sessionId/files/:fileId', (req, res) => {
     return res.status(404).json({ error: 'File no longer available in this transfer session.' });
   }
 
-  session.status = 'downloading';
   res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(fileEntry.name)}"`);
   res.setHeader('Content-Type', fileEntry.mimeType || 'application/octet-stream');
 
@@ -487,9 +675,9 @@ router.get('/sessions/:sessionId/files/:fileId', (req, res) => {
     session.downloadsCount += 1;
     const allDone = session.files.every((f) => f.downloaded);
     if (session.oneTime && allDone) {
-      expireSession(session, 'completed');
+      expireSession(session, 'receiver_downloaded');
     } else if (allDone) {
-      session.status = 'completed';
+      session.status = 'receiver_downloaded';
     }
   });
   return stream.pipe(res);
@@ -510,12 +698,11 @@ router.get('/sessions/:sessionId/zip', async (req, res) => {
     expireSession(session, 'expired');
     return res.status(410).json({ error: 'Transfer session has expired.' });
   }
-  if (session.status === 'completed' && session.oneTime) {
+  if ((session.status === 'completed' || session.status === 'receiver_downloaded') && session.oneTime) {
     return res.status(410).json({ error: 'This one-time transfer has already been consumed.' });
   }
 
   try {
-    session.status = 'downloading';
     const zip = new JSZip();
     for (const f of session.files) {
       if (fs.existsSync(f.storedPath)) {
@@ -532,9 +719,9 @@ router.get('/sessions/:sessionId/zip', async (req, res) => {
     });
     session.downloadsCount += 1;
     if (session.oneTime) {
-      expireSession(session, 'completed');
+      expireSession(session, 'receiver_downloaded');
     } else {
-      session.status = 'completed';
+      session.status = 'receiver_downloaded';
     }
   } catch (err) {
     if (!res.headersSent) {

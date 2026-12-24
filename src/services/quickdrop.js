@@ -57,6 +57,121 @@ export async function getQuickDropCapabilities() {
   return data;
 }
 
+export async function createQuickDropPairingSession({ proposedFiles = [], oneTime = false } = {}) {
+  const res = await fetch('/api/quickdrop/pair', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      oneTime: Boolean(oneTime),
+      senderDevice: detectDeviceInfo(),
+      proposedFiles: proposedFiles.map((f) => ({
+        name: f.name || 'file',
+        size: f.size || 0,
+        mimeType: f.type || f.mimeType || 'application/octet-stream',
+      })),
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to create QuickDrop session (${res.status})`);
+  }
+  return data;
+}
+
+export async function requestQuickDropTransfer(sessionId, senderToken, proposedFiles = [], oneTime = false) {
+  const res = await fetch(`/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token: senderToken,
+      oneTime: Boolean(oneTime),
+      proposedFiles: proposedFiles.map((f) => ({
+        name: f.name || 'file',
+        size: f.size || 0,
+        mimeType: f.type || f.mimeType || 'application/octet-stream',
+      })),
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to send transfer request (${res.status})`);
+  }
+  return data;
+}
+
+export async function respondToQuickDropRequest(sessionId, token, decision) {
+  const res = await fetch(`/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/respond`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, decision }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to ${decision} request (${res.status})`);
+  }
+  return data;
+}
+
+export function uploadQuickDropFiles({ sessionId, senderToken, files, onProgress, signal }) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/upload`);
+    xhr.setRequestHeader('x-sender-token', senderToken);
+
+    const formData = new FormData();
+    files.forEach((file) => {
+      formData.append('files', file, file.name || 'file');
+    });
+
+    const onAbort = () => {
+      try {
+        xhr.abort();
+      } catch {
+        // Ignore abort error
+      }
+      reject(new DOMException('Upload cancelled by user.', 'AbortError'));
+    };
+
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && typeof onProgress === 'function') {
+        const pct = Math.min(99, Math.round((event.loaded / event.total) * 100));
+        onProgress(pct);
+      }
+    };
+
+    xhr.onload = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      let data = {};
+      try {
+        data = JSON.parse(xhr.responseText || '{}');
+      } catch {
+        data = {};
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (typeof onProgress === 'function') onProgress(100);
+        resolve(data);
+      } else {
+        reject(new Error(data.error || `Upload failed (${xhr.status})`));
+      }
+    };
+
+    xhr.onerror = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      reject(new Error('Network error while uploading files. Ensure the backend server is running.'));
+    };
+
+    xhr.send(formData);
+  });
+}
+
 export function createQuickDropSession({ files, oneTime = false, onProgress, signal }) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();

@@ -61,10 +61,13 @@ export default function QuickDropDeviceTransfer({
   const isReceiverDisconnected = Boolean(receiver && !receiver.connected && receiver.disconnectedAt);
   const ReceiverIcon = getDeviceIcon(receiver?.type);
 
-  const isUploading = status === 'uploading' || status === 'preparing';
+  const isUploading = status === 'uploading' || status === 'preparing' || status === 'sending';
   const isDownloading = status === 'downloading';
   const isActiveTransfer = isUploading || isDownloading;
-  const isCompleted = status === 'completed';
+  const isAccepted = status === 'accepted';
+  const isCompleted = status === 'completed' || status === 'transfer_completed' || status === 'receiver_downloaded';
+  const isReceiverDownloaded = status === 'receiver_downloaded' || (files.length > 0 && files.every((f) => f.downloaded));
+  const isDeclined = status === 'declined';
   const isFailedOrEnded = status === 'expired' || status === 'cancelled' || status === 'failed';
 
   const totalFiles = files.length;
@@ -101,10 +104,12 @@ export default function QuickDropDeviceTransfer({
                 <span className="w-1.5 h-1.5 rounded-full bg-[#F4511E] animate-pulse motion-reduce:animate-none" />
                 <span>
                   {isUploading
-                    ? `Uploading ${uploadProgress}%`
-                    : isFailedOrEnded
-                      ? `Session ${status}`
-                      : 'Waiting for receiver'}
+                    ? `Sending ${uploadProgress}%`
+                    : isDeclined
+                      ? 'Receiver Declined'
+                      : isFailedOrEnded
+                        ? `Session ${status}`
+                        : 'Waiting for receiver'}
                 </span>
               </span>
             )}
@@ -222,10 +227,16 @@ export default function QuickDropDeviceTransfer({
               </p>
               <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
                 {isCompleted
-                  ? 'Transfer Complete'
-                  : isReceiverConnected
-                    ? 'Connected'
-                    : 'Disconnected'}
+                  ? isReceiverDownloaded
+                    ? 'Receiver Downloaded'
+                    : 'Files Received'
+                  : isAccepted
+                    ? 'Accepted • Ready to Send'
+                    : isDeclined
+                      ? 'Declined'
+                      : isReceiverConnected
+                        ? 'Connected'
+                        : 'Disconnected'}
               </p>
             </div>
           ) : (
@@ -273,14 +284,22 @@ export default function QuickDropDeviceTransfer({
         )}
 
         {isCompleted && (
-          <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+          <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>Files Sent Successfully</span>
             </span>
             <span className="font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
-              {transferredCount} / {totalFiles} transferred
+              {isReceiverDownloaded ? 'Receiver Downloaded • ' : ''}
+              {totalFiles} {totalFiles === 1 ? 'file' : 'files'}
             </span>
+          </div>
+        )}
+
+        {isDeclined && (
+          <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 px-3.5 py-2 flex items-center gap-2 text-xs font-medium text-amber-800 dark:text-amber-200">
+            <AlertCircle className="w-4 h-4 shrink-0 text-[#F4511E]" />
+            <span>Receiver declined the transfer request. Your selected files are still ready.</span>
           </div>
         )}
 
