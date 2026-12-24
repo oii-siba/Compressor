@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   FileArchive,
   FilePlus2,
@@ -8,8 +9,10 @@ import {
   Loader2,
   CheckCircle2,
   ShieldCheck,
+  Send,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { setPendingQuickDropFiles } from '../services/quickdrop';
 import { auth } from '../config/firebase';
 import DownloadAuthModal, { useDownloadGate } from './DownloadAuthModal';
 import ProcessingProgressCard from './ProcessingProgressCard';
@@ -54,6 +57,7 @@ async function readEntryFiles(entry, prefix = '') {
 
 export default function ZipCreatorSection() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
   const resultUrlRef = useRef(null);
@@ -365,14 +369,32 @@ export default function ZipCreatorSection() {
                   {result.percentage > 0 ? `(-${result.percentage}% saved)` : ''}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => requestDownload(result.downloadUrl, result.processedName)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold px-3 py-1.5 text-slate-800 dark:text-slate-100 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5 text-[#f24e1e]" />
-                <span>Download ZIP</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {result.blob && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const f = new File([result.blob], result.processedName || 'archive.zip', {
+                        type: result.blob.type || 'application/zip',
+                      });
+                      setPendingQuickDropFiles([f]);
+                      navigate('/quickdrop');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 dark:border-orange-800/60 bg-orange-50 dark:bg-orange-950/30 text-[#F4511E] text-xs font-semibold px-3 py-1.5 hover:bg-orange-100/80 transition-colors cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Send with QuickDrop</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => requestDownload(result.downloadUrl, result.processedName)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold px-3 py-1.5 text-slate-800 dark:text-slate-100 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#f24e1e]" />
+                  <span>Download ZIP</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
