@@ -11,6 +11,7 @@ import healthRoutes from './routes/health.js';
 import membershipRoutes from './routes/membership.js';
 import verificationRoutes from './routes/verification.js';
 import cloudRoutes from './routes/cloud.js';
+import quickdropRoutes, { cleanExpiredQuickDropSessions } from './routes/quickdrop.js';
 
 const PORT = process.env.PORT || 5000;
 const app = express();
@@ -33,6 +34,7 @@ app.use('/api/health', healthRoutes);
 app.use('/api/membership', membershipRoutes);
 app.use('/api/verification', verificationRoutes);
 app.use('/api/cloud', cloudRoutes);
+app.use('/api/quickdrop', quickdropRoutes);
 
 // Multer & general error handler
 app.use((err, _req, res, _next) => {
@@ -58,8 +60,9 @@ app.use((err, _req, res, _next) => {
 export const dbReady = initDatabase();
 
 if (!process.env.VERCEL) {
-  // Clean temporary files every 15 minutes (2-hour retention)
+  // Clean temporary files every 15 minutes (2-hour retention) and QuickDrop every 60s
   setInterval(() => cleanExpiredFiles(2 * 60 * 60 * 1000), 15 * 60 * 1000);
+  setInterval(() => cleanExpiredQuickDropSessions(), 60 * 1000);
 
   dbReady.catch((err) => {
     console.warn('Database initialization warning:', err?.message || err);
