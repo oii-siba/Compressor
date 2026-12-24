@@ -161,25 +161,45 @@ function writeLocalDb(data) {
   }
 }
 
-export async function initDatabase() {
+export async function ensureMongoConnected() {
   const uri = process.env.MONGODB_URI;
   if (!uri) {
     usingMongo = false;
-    mongoError = 'MONGODB_URI not configured; using local JSON store';
-    ensureLocalDb();
-    return;
+    mongoError = 'MONGODB_URI not configured';
+    return false;
   }
-
-  try {
-    await mongoose.connect(uri, { serverSelectionTimeoutMS: 2500 });
+  if (mongoose.connection.readyState === 1) {
     usingMongo = true;
     mongoError = null;
-    console.log('Connected to MongoDB');
-  } catch (err) {
-    usingMongo = false;
-    mongoError = err.message;
+    return true;
+  }
+  if (!globalThis.__compressorMongoPromise) {
+    globalThis.__compressorMongoPromise = mongoose
+      .connect(uri, {
+        serverSelectionTimeoutMS: 8000,
+        connectTimeoutMS: 8000,
+      })
+      .then(() => {
+        usingMongo = true;
+        mongoError = null;
+        console.log('Connected to MongoDB');
+        return true;
+      })
+      .catch((err) => {
+        usingMongo = false;
+        mongoError = err?.message || 'MongoDB connection failed';
+        globalThis.__compressorMongoPromise = null;
+        console.warn('MongoDB unavailable:', mongoError);
+        return false;
+      });
+  }
+  return globalThis.__compressorMongoPromise;
+}
+
+export async function initDatabase() {
+  const connected = await ensureMongoConnected();
+  if (!connected) {
     ensureLocalDb();
-    console.warn('MongoDB unavailable, using local JSON store:', err.message);
   }
 }
 

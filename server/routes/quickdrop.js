@@ -5,6 +5,18 @@ import path from 'path';
 import multer from 'multer';
 import JSZip from 'jszip';
 import { fileURLToPath } from 'url';
+import { ensureMongoConnected, getDbStatus } from '../config/store.js';
+import {
+  cleanLocalExpiredSessions,
+  createQuickDropSessionRecord,
+  deleteQuickDropSessionFiles,
+  getQuickDropSessionByCode,
+  getQuickDropSessionById,
+  isMongoSharedStore,
+  readQuickDropFileBuffer,
+  saveQuickDropSessionRecord,
+  saveQuickDropUploadedFiles,
+} from '../services/quickdropStore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,9 +42,6 @@ const BLOCKED_EXTS = new Set([
   'VBS',
 ]);
 
-// In-memory session registry & rate-limit buckets
-const sessions = new Map();
-const codeIndex = new Map();
 const resolveRateLimits = new Map();
 
 function ensureQuickDropDir(dirPath = QUICKDROP_ROOT) {
@@ -51,39 +60,16 @@ function getExt(name) {
   return parts.length > 1 ? parts.pop().toUpperCase() : '';
 }
 
-function removeSessionFiles(session) {
-  if (!session?.dirPath) return;
-  try {
-    if (fs.existsSync(session.dirPath)) {
-      fs.rmSync(session.dirPath, { recursive: true, force: true });
-    }
-  } catch {
-    // Ignore cleanup errors
-  }
-}
-
-function expireSession(session, nextStatus = 'expired') {
+async function expireSession(session, nextStatus = 'expired') {
   if (!session) return;
   session.status = nextStatus;
-  if (session.code) {
-    codeIndex.delete(session.code);
-  }
-  removeSessionFiles(session);
+  await deleteQuickDropSessionFiles(session);
+  await saveQuickDropSessionRecord(session);
 }
 
 export function cleanExpiredQuickDropSessions() {
+  cleanLocalExpiredSessions();
   const now = Date.now();
-  for (const [id, session] of sessions.entries()) {
-    if (now >= session.expiresAt && session.status !== 'completed' && session.status !== 'cancelled') {
-      expireSession(session, 'expired');
-    }
-    // Purge metadata 15 minutes after expiry/completion
-    if (now >= session.expiresAt + 15 * 60 * 1000) {
-      removeSessionFiles(session);
-      if (session.code) codeIndex.delete(session.code);
-      sessions.delete(id);
-    }
-  }
   for (const [ip, entry] of resolveRateLimits.entries()) {
     if (now >= entry.resetAt) {
       resolveRateLimits.delete(ip);
@@ -91,14 +77,11 @@ export function cleanExpiredQuickDropSessions() {
   }
 }
 
-function generateUniqueCode() {
+async function generateUniqueCode() {
   for (let i = 0; i < 30; i += 1) {
     const code = String(crypto.randomInt(100000, 1000000));
-    const existingId = codeIndex.get(code);
-    if (!existingId) return code;
-    const existing = sessions.get(existingId);
+    const existing = await getQuickDropSessionByCode(code);
     if (!existing || Date.now() >= existing.expiresAt) {
-      codeIndex.delete(code);
       return code;
     }
   }
@@ -151,7 +134,7 @@ function parseDeviceField(val, fallbackLabel) {
   }
 }
 
-function refreshReceiverPresence(session) {
+async function refreshReceiverPresence(session) {
   if (!session?.receiver) return;
   const STALE_MS = 12000;
   if (
@@ -162,6 +145,7 @@ function refreshReceiverPresence(session) {
     session.receiver.connected = false;
     session.receiver.disconnectedAt = Date.now();
     session.status = 'waiting';
+    await saveQuickDropSessionRecord(session);
   }
 }
 
@@ -172,27 +156,42 @@ function timingSafeEqualStr(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-ensureQuickDropDir();
+function sanitizeProposedFiles(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList.slice(0, MAX_FILES).map((item, idx) => ({
+    fileId: String(idx),
+    name: sanitizeFileName(item?.name || `file-${idx + 1}`),
+    size: Math.max(0, Number(item?.size) || 0),
+    mimeType: String(item?.mimeType || 'application/octet-stream').slice(0, 120),
+  }));
+}
 
-const storage = multer.diskStorage({
-  destination: (req, _file, cb) => {
-    try {
-      const targetSid = req.params?.sessionId || req.qdSessionId || crypto.randomBytes(24).toString('base64url');
-      req.qdSessionId = targetSid;
-      const dir = path.join(QUICKDROP_ROOT, targetSid);
-      ensureQuickDropDir(dir);
-      req.qdDirPath = dir;
-      cb(null, dir);
-    } catch (err) {
-      cb(err);
-    }
-  },
-  filename: (_req, file, cb) => {
-    const safe = sanitizeFileName(file.originalname);
-    const fileId = crypto.randomBytes(8).toString('hex');
-    cb(null, `${fileId}__${safe}`);
-  },
-});
+if (!isVercel) {
+  ensureQuickDropDir();
+}
+
+const storage = isVercel
+  ? multer.memoryStorage()
+  : multer.diskStorage({
+      destination: (req, _file, cb) => {
+        try {
+          const targetSid =
+            req.params?.sessionId || req.qdSessionId || crypto.randomBytes(24).toString('base64url');
+          req.qdSessionId = targetSid;
+          const dir = path.join(QUICKDROP_ROOT, targetSid);
+          ensureQuickDropDir(dir);
+          req.qdDirPath = dir;
+          cb(null, dir);
+        } catch (err) {
+          cb(err);
+        }
+      },
+      filename: (_req, file, cb) => {
+        const safe = sanitizeFileName(file.originalname);
+        const fileId = crypto.randomBytes(8).toString('hex');
+        cb(null, `${fileId}__${safe}`);
+      },
+    });
 
 const upload = multer({
   storage,
@@ -210,35 +209,9 @@ const upload = multer({
   },
 });
 
-const router = express.Router();
-
-router.get('/capabilities', (_req, res) => {
-  res.json({
-    available: true,
-    persistentStorage: !isVercel,
-    environment: isVercel ? 'vercel-serverless' : 'node-express',
-    maxFiles: MAX_FILES,
-    maxFileSizeBytes: MAX_FILE_SIZE_BYTES,
-    ttlSeconds: SESSION_TTL_MS / 1000,
-    note: isVercel
-      ? 'Running on serverless /tmp storage (4 MB limit; cross-device transfer requires persistent Node storage or external object storage such as Vercel Blob / Firebase Storage Blaze).'
-      : 'Running on Express temporary transfer storage.',
-  });
-});
-
-function sanitizeProposedFiles(rawList) {
-  if (!Array.isArray(rawList)) return [];
-  return rawList.slice(0, MAX_FILES).map((item, idx) => ({
-    fileId: String(idx),
-    name: sanitizeFileName(item?.name || `file-${idx + 1}`),
-    size: Math.max(0, Number(item?.size) || 0),
-    mimeType: String(item?.mimeType || 'application/octet-stream').slice(0, 120),
-  }));
-}
-
-function verifyUploadPreconditions(req, res, next) {
+async function verifyUploadPreconditions(req, res, next) {
   cleanExpiredQuickDropSessions();
-  const session = sessions.get(req.params.sessionId);
+  const session = await getQuickDropSessionById(req.params.sessionId);
   const token = String(req.headers['x-sender-token'] || req.query.token || '');
   if (!session) {
     return res.status(404).json({ error: 'Transfer session not found.' });
@@ -247,7 +220,7 @@ function verifyUploadPreconditions(req, res, next) {
     return res.status(403).json({ error: 'Unauthorized upload request.' });
   }
   if (Date.now() >= session.expiresAt || session.status === 'expired') {
-    expireSession(session, 'expired');
+    await expireSession(session, 'expired');
     return res.status(410).json({ error: 'Transfer session has expired.' });
   }
   if (session.status === 'cancelled' || session.status === 'declined') {
@@ -259,65 +232,119 @@ function verifyUploadPreconditions(req, res, next) {
     });
   }
   session.status = 'sending';
+  await saveQuickDropSessionRecord(session);
   req.qdSession = session;
   return next();
 }
 
-router.post('/pair', (req, res) => {
-  cleanExpiredQuickDropSessions();
-  const sessionId = crypto.randomBytes(24).toString('base64url');
-  const downloadToken = crypto.randomBytes(24).toString('base64url');
-  const senderToken = crypto.randomBytes(24).toString('base64url');
-  const code = generateUniqueCode();
-  const now = Date.now();
-  const expiresAt = now + SESSION_TTL_MS;
-  const oneTime = Boolean(req.body?.oneTime);
-  const senderDevice =
-    parseDeviceField(req.body?.senderDevice, 'Sender Device') || {
-      type: 'laptop',
-      label: 'Sender Device',
-    };
-  const proposedFiles = sanitizeProposedFiles(req.body?.proposedFiles);
+async function requireSharedStorageOnVercel(req, res, next) {
+  if (!isVercel) return next();
+  await ensureMongoConnected();
+  if (!isMongoSharedStore()) {
+    const dbStatus = getDbStatus();
+    return res.status(503).json({
+      error: process.env.MONGODB_URI
+        ? 'QuickDrop shared MongoDB storage is currently unreachable. Verify MongoDB Atlas network access and MONGODB_URI.'
+        : 'QuickDrop shared MongoDB storage is not configured (missing MONGODB_URI).',
+      storageBackend: 'unavailable',
+      dbMode: dbStatus.mode,
+    });
+  }
+  return next();
+}
 
-  const session = {
-    sessionId,
-    code,
-    downloadToken,
-    senderToken,
-    createdAt: now,
-    expiresAt,
-    oneTime,
-    status: 'waiting',
-    dirPath: path.join(QUICKDROP_ROOT, sessionId),
-    senderDevice,
-    receiver: null,
-    proposedFiles,
-    files: [],
-    downloadsCount: 0,
-  };
+const router = express.Router();
 
-  sessions.set(sessionId, session);
-  codeIndex.set(code, sessionId);
-
-  return res.status(201).json({
-    sessionId,
-    code,
-    downloadToken,
-    senderToken,
-    expiresAt,
+router.get('/capabilities', async (_req, res) => {
+  if (isVercel) {
+    await ensureMongoConnected();
+  }
+  const shared = isMongoSharedStore() || !isVercel;
+  const mongoConfigured = Boolean(process.env.MONGODB_URI);
+  return res.json({
+    available: shared,
+    persistentStorage: shared,
+    sharedSessionStore: shared,
+    mongoConfigured,
+    storageBackend: isMongoSharedStore()
+      ? 'mongodb'
+      : isVercel
+        ? 'unavailable'
+        : 'node-local-disk',
+    environment: isVercel ? 'vercel-serverless' : 'node-express',
+    maxFiles: MAX_FILES,
+    maxFileSizeBytes: MAX_FILE_SIZE_BYTES,
     ttlSeconds: SESSION_TTL_MS / 1000,
-    oneTime,
-    status: session.status,
-    senderDevice: session.senderDevice,
-    receiver: null,
-    proposedFiles: session.proposedFiles,
-    files: [],
+    ...(isVercel && !isMongoSharedStore()
+      ? {
+          note: mongoConfigured
+            ? 'MONGODB_URI is set, but MongoDB connection failed. Check Atlas IP allowlist (0.0.0.0/0) and credentials.'
+            : 'MONGODB_URI is not configured in Vercel environment variables.',
+        }
+      : {}),
   });
 });
 
-router.post('/sessions/:sessionId/request', (req, res) => {
+router.use(requireSharedStorageOnVercel);
+
+router.post('/pair', async (req, res) => {
+  try {
+    cleanExpiredQuickDropSessions();
+    const sessionId = crypto.randomBytes(24).toString('base64url');
+    const downloadToken = crypto.randomBytes(24).toString('base64url');
+    const senderToken = crypto.randomBytes(24).toString('base64url');
+    const code = await generateUniqueCode();
+    const now = Date.now();
+    const expiresAt = now + SESSION_TTL_MS;
+    const oneTime = Boolean(req.body?.oneTime);
+    const senderDevice =
+      parseDeviceField(req.body?.senderDevice, 'Sender Device') || {
+        type: 'laptop',
+        label: 'Sender Device',
+      };
+    const proposedFiles = sanitizeProposedFiles(req.body?.proposedFiles);
+
+    const session = {
+      sessionId,
+      code,
+      downloadToken,
+      senderToken,
+      createdAt: now,
+      expiresAt,
+      oneTime,
+      status: 'waiting',
+      dirPath: path.join(QUICKDROP_ROOT, sessionId),
+      senderDevice,
+      receiver: null,
+      proposedFiles,
+      files: [],
+      downloadsCount: 0,
+    };
+
+    await createQuickDropSessionRecord(session);
+
+    return res.status(201).json({
+      sessionId,
+      code,
+      downloadToken,
+      senderToken,
+      expiresAt,
+      ttlSeconds: SESSION_TTL_MS / 1000,
+      oneTime,
+      status: session.status,
+      senderDevice: session.senderDevice,
+      receiver: null,
+      proposedFiles: session.proposedFiles,
+      files: [],
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Unable to create QuickDrop session.' });
+  }
+});
+
+router.post('/sessions/:sessionId/request', async (req, res) => {
   cleanExpiredQuickDropSessions();
-  const session = sessions.get(req.params.sessionId);
+  const session = await getQuickDropSessionById(req.params.sessionId);
   const token = String(req.body?.token || req.headers['x-sender-token'] || '');
   if (!session) {
     return res.status(404).json({ error: 'Session not found.' });
@@ -326,7 +353,7 @@ router.post('/sessions/:sessionId/request', (req, res) => {
     return res.status(403).json({ error: 'Unauthorized transfer request.' });
   }
   if (Date.now() >= session.expiresAt || session.status === 'expired') {
-    expireSession(session, 'expired');
+    await expireSession(session, 'expired');
     return res.status(410).json({ error: 'Session has expired.' });
   }
   if (session.status === 'sending') {
@@ -340,6 +367,7 @@ router.post('/sessions/:sessionId/request', (req, res) => {
   session.files = [];
   session.oneTime = Boolean(req.body?.oneTime);
   session.status = session.receiver?.connected ? 'request_pending' : 'waiting';
+  await saveQuickDropSessionRecord(session);
 
   return res.json({
     sessionId: session.sessionId,
@@ -348,9 +376,9 @@ router.post('/sessions/:sessionId/request', (req, res) => {
   });
 });
 
-router.post('/sessions/:sessionId/ready', (req, res) => {
+router.post('/sessions/:sessionId/ready', async (req, res) => {
   cleanExpiredQuickDropSessions();
-  const session = sessions.get(req.params.sessionId);
+  const session = await getQuickDropSessionById(req.params.sessionId);
   const token = String(req.body?.token || '');
   if (!session || !timingSafeEqualStr(session.downloadToken, token)) {
     return res.status(403).json({ error: 'Unauthorized request.' });
@@ -365,6 +393,7 @@ router.post('/sessions/:sessionId/ready', (req, res) => {
     session.receiver.connected = true;
     session.receiver.lastSeenAt = Date.now();
   }
+  await saveQuickDropSessionRecord(session);
   return res.json({
     sessionId: session.sessionId,
     status: session.status,
@@ -373,9 +402,9 @@ router.post('/sessions/:sessionId/ready', (req, res) => {
   });
 });
 
-router.post('/sessions/:sessionId/respond', (req, res) => {
+router.post('/sessions/:sessionId/respond', async (req, res) => {
   cleanExpiredQuickDropSessions();
-  const session = sessions.get(req.params.sessionId);
+  const session = await getQuickDropSessionById(req.params.sessionId);
   const token = String(req.body?.token || '');
   const decision = String(req.body?.decision || '').toLowerCase();
 
@@ -383,17 +412,14 @@ router.post('/sessions/:sessionId/respond', (req, res) => {
     return res.status(403).json({ error: 'Unauthorized response.' });
   }
   if (Date.now() >= session.expiresAt || session.status === 'expired') {
-    expireSession(session, 'expired');
+    await expireSession(session, 'expired');
     return res.status(410).json({ error: 'Session has expired.' });
   }
   if (decision !== 'accept' && decision !== 'decline') {
     return res.status(400).json({ error: 'Decision must be accept or decline.' });
   }
-  if (decision === 'accept') {
-    session.status = 'accepted';
-  } else {
-    session.status = 'declined';
-  }
+  session.status = decision === 'accept' ? 'accepted' : 'declined';
+  await saveQuickDropSessionRecord(session);
   return res.json({
     sessionId: session.sessionId,
     status: session.status,
@@ -404,27 +430,18 @@ router.post(
   '/sessions/:sessionId/upload',
   verifyUploadPreconditions,
   upload.array('files', MAX_FILES),
-  (req, res) => {
+  async (req, res) => {
     const session = req.qdSession;
     const uploadedFiles = req.files || [];
     if (uploadedFiles.length === 0) {
       session.status = 'accepted';
+      await saveQuickDropSessionRecord(session);
       return res.status(400).json({ error: 'No files were uploaded.' });
     }
 
-    session.files = uploadedFiles.map((f) => {
-      const [fileId] = f.filename.split('__');
-      const safeName = sanitizeFileName(f.originalname);
-      return {
-        fileId,
-        name: safeName,
-        size: f.size,
-        mimeType: f.mimetype || 'application/octet-stream',
-        storedPath: f.path,
-        downloaded: false,
-      };
-    });
+    session.files = await saveQuickDropUploadedFiles(session, uploadedFiles, sanitizeFileName);
     session.status = 'transfer_completed';
+    await saveQuickDropSessionRecord(session);
 
     return res.status(200).json({
       sessionId: session.sessionId,
@@ -440,7 +457,7 @@ router.post(
   }
 );
 
-router.post('/sessions', upload.array('files', MAX_FILES), (req, res) => {
+router.post('/sessions', upload.array('files', MAX_FILES), async (req, res) => {
   cleanExpiredQuickDropSessions();
   const uploadedFiles = req.files || [];
   if (uploadedFiles.length === 0) {
@@ -450,7 +467,7 @@ router.post('/sessions', upload.array('files', MAX_FILES), (req, res) => {
   const sessionId = req.qdSessionId || crypto.randomBytes(24).toString('base64url');
   const downloadToken = crypto.randomBytes(24).toString('base64url');
   const senderToken = crypto.randomBytes(24).toString('base64url');
-  const code = generateUniqueCode();
+  const code = await generateUniqueCode();
   const now = Date.now();
   const expiresAt = now + SESSION_TTL_MS;
   const oneTime = String(req.body?.oneTime || 'false').toLowerCase() === 'true';
@@ -460,19 +477,6 @@ router.post('/sessions', upload.array('files', MAX_FILES), (req, res) => {
       label: 'Sender Device',
     };
 
-  const files = uploadedFiles.map((f) => {
-    const [fileId] = f.filename.split('__');
-    const safeName = sanitizeFileName(f.originalname);
-    return {
-      fileId,
-      name: safeName,
-      size: f.size,
-      mimeType: f.mimetype || 'application/octet-stream',
-      storedPath: f.path,
-      downloaded: false,
-    };
-  });
-
   const session = {
     sessionId,
     code,
@@ -481,16 +485,17 @@ router.post('/sessions', upload.array('files', MAX_FILES), (req, res) => {
     createdAt: now,
     expiresAt,
     oneTime,
-    status: 'waiting', // waiting | connected | downloading | completed | expired | cancelled
+    status: 'waiting',
     dirPath: req.qdDirPath || path.join(QUICKDROP_ROOT, sessionId),
     senderDevice,
     receiver: null,
-    files,
+    proposedFiles: [],
+    files: [],
     downloadsCount: 0,
   };
 
-  sessions.set(sessionId, session);
-  codeIndex.set(code, sessionId);
+  session.files = await saveQuickDropUploadedFiles(session, uploadedFiles, sanitizeFileName);
+  await createQuickDropSessionRecord(session);
 
   return res.status(201).json({
     sessionId,
@@ -503,7 +508,7 @@ router.post('/sessions', upload.array('files', MAX_FILES), (req, res) => {
     status: session.status,
     senderDevice: session.senderDevice,
     receiver: null,
-    files: files.map(({ fileId, name, size, mimeType }) => ({
+    files: session.files.map(({ fileId, name, size, mimeType }) => ({
       fileId,
       name,
       size,
@@ -512,7 +517,7 @@ router.post('/sessions', upload.array('files', MAX_FILES), (req, res) => {
   });
 });
 
-router.post('/resolve', (req, res) => {
+router.post('/resolve', async (req, res) => {
   cleanExpiredQuickDropSessions();
   const rl = checkRateLimit(req);
   if (!rl.allowed) {
@@ -531,10 +536,9 @@ router.post('/resolve', (req, res) => {
     if (rawCode.length !== 6) {
       return res.status(400).json({ error: 'Please enter a valid 6-digit QuickDrop code.' });
     }
-    const sid = codeIndex.get(rawCode);
-    if (sid) session = sessions.get(sid) || null;
+    session = await getQuickDropSessionByCode(rawCode);
   } else if (rawSessionId && rawToken) {
-    const candidate = sessions.get(rawSessionId);
+    const candidate = await getQuickDropSessionById(rawSessionId);
     if (candidate && timingSafeEqualStr(candidate.downloadToken, rawToken)) {
       session = candidate;
     }
@@ -543,6 +547,12 @@ router.post('/resolve', (req, res) => {
   }
 
   if (!session) {
+    if (isVercel && !isMongoSharedStore()) {
+      return res.status(503).json({
+        error:
+          'QuickDrop cross-device session store is not configured on this serverless deployment (missing MONGODB_URI). Sessions cannot be shared across Vercel instances.',
+      });
+    }
     return res.status(404).json({ error: 'Transfer session not found or code is invalid.' });
   }
 
@@ -550,12 +560,12 @@ router.post('/resolve', (req, res) => {
     return res.status(410).json({ error: 'This transfer was cancelled by the sender.' });
   }
 
-  if (session.status === 'completed' && session.oneTime) {
+  if ((session.status === 'completed' || session.status === 'receiver_downloaded') && session.oneTime) {
     return res.status(410).json({ error: 'This one-time transfer has already been downloaded.' });
   }
 
   if (Date.now() >= session.expiresAt || session.status === 'expired') {
-    expireSession(session, 'expired');
+    await expireSession(session, 'expired');
     return res.status(410).json({ error: 'This QuickDrop session has expired.' });
   }
 
@@ -574,6 +584,7 @@ router.post('/resolve', (req, res) => {
     connectedAt: session.receiver?.connectedAt || Date.now(),
     lastSeenAt: Date.now(),
   };
+  await saveQuickDropSessionRecord(session);
 
   return res.json({
     sessionId: session.sessionId,
@@ -586,7 +597,7 @@ router.post('/resolve', (req, res) => {
     senderDevice: session.senderDevice,
     receiver: session.receiver,
     proposedFiles: session.proposedFiles || [],
-    files: session.files.map(({ fileId, name, size, mimeType, downloaded }) => ({
+    files: (session.files || []).map(({ fileId, name, size, mimeType, downloaded }) => ({
       fileId,
       name,
       size,
@@ -596,9 +607,9 @@ router.post('/resolve', (req, res) => {
   });
 });
 
-router.get('/sessions/:sessionId/status', (req, res) => {
+router.get('/sessions/:sessionId/status', async (req, res) => {
   cleanExpiredQuickDropSessions();
-  const session = sessions.get(req.params.sessionId);
+  const session = await getQuickDropSessionById(req.params.sessionId);
   const token = String(req.query.token || '');
 
   if (!session) {
@@ -608,10 +619,16 @@ router.get('/sessions/:sessionId/status', (req, res) => {
     return res.status(403).json({ error: 'Unauthorized session status check.' });
   }
 
-  if (Date.now() >= session.expiresAt && session.status !== 'completed' && session.status !== 'cancelled') {
-    expireSession(session, 'expired');
+  if (
+    Date.now() >= session.expiresAt &&
+    session.status !== 'completed' &&
+    session.status !== 'transfer_completed' &&
+    session.status !== 'receiver_downloaded' &&
+    session.status !== 'cancelled'
+  ) {
+    await expireSession(session, 'expired');
   } else {
-    refreshReceiverPresence(session);
+    await refreshReceiverPresence(session);
   }
 
   return res.json({
@@ -623,7 +640,7 @@ router.get('/sessions/:sessionId/status', (req, res) => {
     senderDevice: session.senderDevice,
     receiver: session.receiver,
     proposedFiles: session.proposedFiles || [],
-    files: session.files.map(({ fileId, name, size, mimeType, downloaded }) => ({
+    files: (session.files || []).map(({ fileId, name, size, mimeType, downloaded }) => ({
       fileId,
       name,
       size,
@@ -633,8 +650,8 @@ router.get('/sessions/:sessionId/status', (req, res) => {
   });
 });
 
-router.post('/sessions/:sessionId/heartbeat', (req, res) => {
-  const session = sessions.get(req.params.sessionId);
+router.post('/sessions/:sessionId/heartbeat', async (req, res) => {
+  const session = await getQuickDropSessionById(req.params.sessionId);
   const token = String(req.body?.token || req.query.token || '');
   if (!session || !timingSafeEqualStr(session.downloadToken, token)) {
     return res.status(403).json({ error: 'Unauthorized heartbeat.' });
@@ -645,12 +662,13 @@ router.post('/sessions/:sessionId/heartbeat', (req, res) => {
   if (session.receiver) {
     session.receiver.connected = true;
     session.receiver.lastSeenAt = Date.now();
+    await saveQuickDropSessionRecord(session);
   }
   return res.json({ ok: true, status: session.status });
 });
 
-router.post('/sessions/:sessionId/disconnect', (req, res) => {
-  const session = sessions.get(req.params.sessionId);
+router.post('/sessions/:sessionId/disconnect', async (req, res) => {
+  const session = await getQuickDropSessionById(req.params.sessionId);
   const token = String(req.body?.token || req.query.token || '');
   if (!session || !timingSafeEqualStr(session.downloadToken, token)) {
     return res.status(403).json({ error: 'Unauthorized disconnect.' });
@@ -662,12 +680,13 @@ router.post('/sessions/:sessionId/disconnect', (req, res) => {
   if (session.status === 'connected' || session.status === 'downloading') {
     session.status = 'waiting';
   }
+  await saveQuickDropSessionRecord(session);
   return res.json({ ok: true, status: session.status });
 });
 
-router.get('/sessions/:sessionId/files/:fileId', (req, res) => {
+router.get('/sessions/:sessionId/files/:fileId', async (req, res) => {
   cleanExpiredQuickDropSessions();
-  const session = sessions.get(req.params.sessionId);
+  const session = await getQuickDropSessionById(req.params.sessionId);
   const token = String(req.query.token || '');
 
   if (!session || !timingSafeEqualStr(session.downloadToken, token)) {
@@ -677,41 +696,40 @@ router.get('/sessions/:sessionId/files/:fileId', (req, res) => {
     return res.status(410).json({ error: 'Transfer was cancelled.' });
   }
   if (Date.now() >= session.expiresAt || session.status === 'expired') {
-    expireSession(session, 'expired');
+    await expireSession(session, 'expired');
     return res.status(410).json({ error: 'Transfer session has expired.' });
   }
   if ((session.status === 'completed' || session.status === 'receiver_downloaded') && session.oneTime) {
     return res.status(410).json({ error: 'This one-time transfer has already been consumed.' });
   }
 
-  const fileEntry = session.files.find((f) => f.fileId === req.params.fileId);
-  if (!fileEntry || !fs.existsSync(fileEntry.storedPath)) {
+  const fileEntry = (session.files || []).find((f) => f.fileId === req.params.fileId);
+  const buffer = fileEntry ? await readQuickDropFileBuffer(session, fileEntry) : null;
+  if (!fileEntry || !buffer) {
     return res.status(404).json({ error: 'File no longer available in this transfer session.' });
   }
 
   res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(fileEntry.name)}"`);
   res.setHeader('Content-Type', fileEntry.mimeType || 'application/octet-stream');
+  res.send(buffer);
 
-  const stream = fs.createReadStream(fileEntry.storedPath);
-  stream.on('error', () => {
-    if (!res.headersSent) res.status(500).json({ error: 'Failed to stream file.' });
-  });
-  res.on('finish', () => {
-    fileEntry.downloaded = true;
-    session.downloadsCount += 1;
-    const allDone = session.files.every((f) => f.downloaded);
-    if (session.oneTime && allDone) {
-      expireSession(session, 'receiver_downloaded');
-    } else if (allDone) {
-      session.status = 'receiver_downloaded';
-    }
-  });
-  return stream.pipe(res);
+  fileEntry.downloaded = true;
+  session.downloadsCount = (session.downloadsCount || 0) + 1;
+  const allDone = session.files.every((f) => f.downloaded);
+  if (session.oneTime && allDone) {
+    await expireSession(session, 'receiver_downloaded');
+  } else if (allDone) {
+    session.status = 'receiver_downloaded';
+    await saveQuickDropSessionRecord(session);
+  } else {
+    await saveQuickDropSessionRecord(session);
+  }
+  return undefined;
 });
 
 router.get('/sessions/:sessionId/zip', async (req, res) => {
   cleanExpiredQuickDropSessions();
-  const session = sessions.get(req.params.sessionId);
+  const session = await getQuickDropSessionById(req.params.sessionId);
   const token = String(req.query.token || '');
 
   if (!session || !timingSafeEqualStr(session.downloadToken, token)) {
@@ -721,7 +739,7 @@ router.get('/sessions/:sessionId/zip', async (req, res) => {
     return res.status(410).json({ error: 'Transfer was cancelled.' });
   }
   if (Date.now() >= session.expiresAt || session.status === 'expired') {
-    expireSession(session, 'expired');
+    await expireSession(session, 'expired');
     return res.status(410).json({ error: 'Transfer session has expired.' });
   }
   if ((session.status === 'completed' || session.status === 'receiver_downloaded') && session.oneTime) {
@@ -730,9 +748,10 @@ router.get('/sessions/:sessionId/zip', async (req, res) => {
 
   try {
     const zip = new JSZip();
-    for (const f of session.files) {
-      if (fs.existsSync(f.storedPath)) {
-        zip.file(f.name, fs.readFileSync(f.storedPath));
+    for (const f of session.files || []) {
+      const buf = await readQuickDropFileBuffer(session, f);
+      if (buf) {
+        zip.file(f.name, buf);
       }
     }
     const zipBuffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
@@ -740,24 +759,26 @@ router.get('/sessions/:sessionId/zip', async (req, res) => {
     res.setHeader('Content-Type', 'application/zip');
     res.send(zipBuffer);
 
-    session.files.forEach((f) => {
+    (session.files || []).forEach((f) => {
       f.downloaded = true;
     });
-    session.downloadsCount += 1;
+    session.downloadsCount = (session.downloadsCount || 0) + 1;
     if (session.oneTime) {
-      expireSession(session, 'receiver_downloaded');
+      await expireSession(session, 'receiver_downloaded');
     } else {
       session.status = 'receiver_downloaded';
+      await saveQuickDropSessionRecord(session);
     }
   } catch (err) {
     if (!res.headersSent) {
       res.status(500).json({ error: err?.message || 'Failed to bundle ZIP archive.' });
     }
   }
+  return undefined;
 });
 
-router.delete('/sessions/:sessionId', (req, res) => {
-  const session = sessions.get(req.params.sessionId);
+router.delete('/sessions/:sessionId', async (req, res) => {
+  const session = await getQuickDropSessionById(req.params.sessionId);
   const token = String(req.query.token || req.headers['x-sender-token'] || '');
   if (!session) {
     return res.status(404).json({ error: 'Session not found.' });
@@ -765,7 +786,7 @@ router.delete('/sessions/:sessionId', (req, res) => {
   if (!timingSafeEqualStr(session.senderToken, token)) {
     return res.status(403).json({ error: 'Unauthorized cancellation.' });
   }
-  expireSession(session, 'cancelled');
+  await expireSession(session, 'cancelled');
   return res.json({ cancelled: true, sessionId: session.sessionId });
 });
 
