@@ -6,12 +6,14 @@ export default function QuickDropQrScannerModal({ isOpen, onClose, onDetected })
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const rafRef = useRef(null);
+  const detectedRef = useRef(false);
   const [status, setStatus] = useState('starting'); // starting | scanning | unsupported | denied
   const [message, setMessage] = useState('');
 
   useEffect(() => {
     if (!isOpen) return undefined;
 
+    detectedRef.current = false;
     let active = true;
     const stopStream = () => {
       if (rafRef.current) {
@@ -62,7 +64,8 @@ export default function QuickDropQrScannerModal({ isOpen, onClose, onDetected })
           if (videoRef.current.readyState >= 2) {
             try {
               const codes = await detector.detect(videoRef.current);
-              if (codes && codes.length > 0 && codes[0].rawValue) {
+              if (codes && codes.length > 0 && codes[0].rawValue && !detectedRef.current) {
+                detectedRef.current = true;
                 stopStream();
                 onDetected?.(codes[0].rawValue);
                 return;

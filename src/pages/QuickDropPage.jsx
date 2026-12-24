@@ -57,10 +57,10 @@ import {
 
 const STATUS_LABELS = {
   idle: 'Select Files',
-  waiting: 'Waiting for Receiver',
-  connected: 'Receiver Connected',
+  waiting: 'Ready to Send',
+  connected: 'Ready to Send',
   request_pending: 'Waiting for Receiver Acceptance',
-  accepted: 'Ready to Send',
+  accepted: 'Receiver Accepted • Ready to Send',
   declined: 'Declined',
   uploading: 'Sending',
   preparing: 'Sending',
@@ -205,6 +205,7 @@ export default function QuickDropPage() {
 
   // Auto-resolve ?session=...&token=... from QR scan / shared URL
   const handleConnect = useCallback(async (overrideInput) => {
+    if (receiveLoading) return;
     const raw = typeof overrideInput === 'string' ? overrideInput : receiveInput;
     const parsed = parseQuickDropInput(raw);
     if (!parsed) {
@@ -216,14 +217,15 @@ export default function QuickDropPage() {
     setReceiveLoading(true);
     try {
       const resolved = await resolveQuickDropSession(parsed);
+      setReceiveError('');
+      setReceiveInput('');
       setReceiverSession(resolved);
     } catch (err) {
-      setReceiverSession(null);
       setReceiveError(err?.message || 'Unable to connect to transfer session.');
     } finally {
       setReceiveLoading(false);
     }
-  }, [receiveInput]);
+  }, [receiveInput, receiveLoading]);
 
   useEffect(() => {
     const sid = searchParams.get('session');
@@ -321,6 +323,7 @@ export default function QuickDropPage() {
       sendQuickDropHeartbeat(sid, token);
       try {
         const st = await getQuickDropStatus(sid, token);
+        setReceiveError('');
         setReceiverSession((prev) =>
           prev
             ? {
@@ -332,8 +335,12 @@ export default function QuickDropPage() {
               }
             : prev
         );
-      } catch {
-        // Ignore transient receiver poll errors
+      } catch (err) {
+        const msg = String(err?.message || '');
+        if (/not found|expired|410|404/i.test(msg)) {
+          setReceiverSession(null);
+          setReceiveError(msg || 'This QuickDrop session has expired or ended.');
+        }
       }
     }, 2000);
 
@@ -692,7 +699,7 @@ export default function QuickDropPage() {
             ref={sendSectionRef}
             className="saas-card bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-[0_14px_40px_rgba(15,23,42,0.06)] p-5 sm:p-7 space-y-5"
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div>
                 <h2 className="font-serif font-bold text-2xl text-slate-900 dark:text-white">
                   Send Files
@@ -701,9 +708,39 @@ export default function QuickDropPage() {
                   Up to 10 files • Max {capabilities?.maxFileSizeBytes ? formatBytes(capabilities.maxFileSizeBytes) : '25 MB'} per file
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 dark:border-orange-800/60 px-3 py-1 text-[11px] font-semibold text-[#F4511E]">
-                {STATUS_LABELS[sendStatus] || 'Ready'}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {senderSession && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                      senderSession.receiver?.connected
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200/80 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
+                        : senderSession.receiver && !senderSession.receiver.connected
+                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200/80 dark:border-amber-800/60 text-amber-700 dark:text-amber-300'
+                          : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        senderSession.receiver?.connected
+                          ? 'bg-emerald-500 animate-pulse motion-reduce:animate-none'
+                          : senderSession.receiver && !senderSession.receiver.connected
+                            ? 'bg-amber-500'
+                            : 'bg-slate-400'
+                      }`}
+                    />
+                    <span>
+                      {senderSession.receiver?.connected
+                        ? 'Receiver Connected'
+                        : senderSession.receiver && !senderSession.receiver.connected
+                          ? 'Disconnected'
+                          : 'No Receiver Yet'}
+                    </span>
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 dark:border-orange-800/60 px-3 py-1 text-[11px] font-semibold text-[#F4511E]">
+                  {STATUS_LABELS[sendStatus] || 'Ready'}
+                </span>
+              </div>
             </div>
 
             {!senderSession || sendStatus === 'declined' ? (
@@ -867,11 +904,16 @@ export default function QuickDropPage() {
                     </p>
                     <button
                       type="button"
+                      disabled={!senderSession.receiver?.connected}
                       onClick={handleConfirmSend}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#FF6D00] to-[#F4511E] hover:brightness-105 text-white text-sm font-semibold px-5 py-3 shadow-[0_8px_20px_rgba(244,81,30,0.3)] transition-all"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#FF6D00] to-[#F4511E] hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold px-5 py-3 shadow-[0_8px_20px_rgba(244,81,30,0.3)] transition-all"
                     >
                       <Send className="w-4 h-4" />
-                      <span>Confirm to Send</span>
+                      <span>
+                        {senderSession.receiver?.connected
+                          ? 'Confirm to Send'
+                          : 'Waiting for Receiver to Reconnect...'}
+                      </span>
                     </button>
                   </div>
                 )}
@@ -1033,16 +1075,19 @@ export default function QuickDropPage() {
                   Scan QR code, enter 6-digit code, or paste a transfer link
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setScannerOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 dark:border-orange-800/60 px-3.5 py-1.5 text-xs font-semibold text-[#F4511E] hover:bg-orange-100/80 transition-colors"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                <span>Scan QR</span>
-              </button>
+              {!receiverSession && (
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 dark:border-orange-800/60 px-3.5 py-1.5 text-xs font-semibold text-[#F4511E] hover:bg-orange-100/80 transition-colors"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Scan QR</span>
+                </button>
+              )}
             </div>
 
+            {!receiverSession && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1061,7 +1106,10 @@ export default function QuickDropPage() {
                   id="quickdrop-code-input"
                   type="text"
                   value={receiveInput}
-                  onChange={(e) => setReceiveInput(e.target.value)}
+                  onChange={(e) => {
+                    setReceiveInput(e.target.value);
+                    if (receiveError) setReceiveError('');
+                  }}
                   placeholder="e.g. 482 731 or https://..."
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-4 py-3 text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[#F4511E]"
                 />
@@ -1080,6 +1128,7 @@ export default function QuickDropPage() {
                 <span>{receiveLoading ? 'Connecting...' : 'Connect & View Files'}</span>
               </button>
             </form>
+            )}
 
             {receiveError && (
               <div
