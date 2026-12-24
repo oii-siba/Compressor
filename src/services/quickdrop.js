@@ -1,0 +1,154 @@
+// In-memory handoff for passing processed files from Compressor/Converter into QuickDrop
+let pendingQuickDropTransferFiles = [];
+
+export function setPendingQuickDropFiles(files = []) {
+  pendingQuickDropTransferFiles = Array.isArray(files) ? files.filter(Boolean) : [];
+}
+
+export function consumePendingQuickDropFiles() {
+  const files = pendingQuickDropTransferFiles;
+  pendingQuickDropTransferFiles = [];
+  return files;
+}
+
+export async function getQuickDropCapabilities() {
+  const res = await fetch('/api/quickdrop/capabilities');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to check QuickDrop server (${res.status})`);
+  }
+  return data;
+}
+
+export function createQuickDropSession({ files, oneTime = false, onProgress, signal }) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/quickdrop/sessions');
+
+    const formData = new FormData();
+    formData.append('oneTime', String(Boolean(oneTime)));
+    files.forEach((file) => {
+      formData.append('files', file, file.name || 'file');
+    });
+
+    const onAbort = () => {
+      try {
+        xhr.abort();
+      } catch {
+        // Ignore abort error
+      }
+      reject(new DOMException('Upload cancelled by user.', 'AbortError'));
+    };
+
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && typeof onProgress === 'function') {
+        const pct = Math.min(99, Math.round((event.loaded / event.total) * 100));
+        onProgress(pct);
+      }
+    };
+
+    xhr.onload = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      let data = {};
+      try {
+        data = JSON.parse(xhr.responseText || '{}');
+      } catch {
+        data = {};
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (typeof onProgress === 'function') onProgress(100);
+        resolve(data);
+      } else {
+        reject(new Error(data.error || `Upload failed (${xhr.status})`));
+      }
+    };
+
+    xhr.onerror = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      reject(new Error('Network error while uploading files. Ensure the backend server is running.'));
+    };
+
+    xhr.send(formData);
+  });
+}
+
+export async function resolveQuickDropSession({ code, sessionId, token }) {
+  const res = await fetch('/api/quickdrop/resolve', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, sessionId, token }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to connect (${res.status})`);
+  }
+  return data;
+}
+
+export async function getQuickDropStatus(sessionId, token) {
+  const params = new URLSearchParams({ token });
+  const res = await fetch(`/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/status?${params}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Status check failed (${res.status})`);
+  }
+  return data;
+}
+
+export async function cancelQuickDropSession(sessionId, senderToken) {
+  const params = new URLSearchParams({ token: senderToken });
+  const res = await fetch(`/api/quickdrop/sessions/${encodeURIComponent(sessionId)}?${params}`, {
+    method: 'DELETE',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Cancel failed (${res.status})`);
+  }
+  return data;
+}
+
+export function getQuickDropFileUrl(sessionId, fileId, token) {
+  const params = new URLSearchParams({ token });
+  return `/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/files/${encodeURIComponent(fileId)}?${params}`;
+}
+
+export function getQuickDropZipUrl(sessionId, token) {
+  const params = new URLSearchParams({ token });
+  return `/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/zip?${params}`;
+}
+
+export function buildQuickDropShareUrl(sessionId, token) {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const params = new URLSearchParams({ session: sessionId, token });
+  return `${origin}/quickdrop?${params.toString()}`;
+}
+
+export function parseQuickDropInput(rawInput) {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) return null;
+
+  const digits = trimmed.replace(/[\s-]/g, '');
+  if (/^\d{6}$/.test(digits)) {
+    return { code: digits };
+  }
+
+  try {
+    const url = new URL(trimmed);
+    const sessionId = url.searchParams.get('session');
+    const token = url.searchParams.get('token');
+    if (sessionId && token) {
+      return { sessionId, token };
+    }
+  } catch {
+    // Not a full URL
+  }
+  return null;
+}
