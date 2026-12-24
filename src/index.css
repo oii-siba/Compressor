@@ -559,6 +559,53 @@
   color: transparent;
 }
 
+/* QuickDrop real-time flying file transfer animations */
+@keyframes qdFlyHorizontal {
+  0% {
+    opacity: 0;
+    transform: translate3d(-44px, 6px, 0) scale(0.82) rotate(-6deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(-16px, -10px, 0) scale(1) rotate(-2deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(20px, -10px, 0) scale(1) rotate(2deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(46px, 6px, 0) scale(0.82) rotate(6deg);
+  }
+}
+
+@keyframes qdFlyVertical {
+  0% {
+    opacity: 0;
+    transform: translate3d(-8px, -22px, 0) scale(0.84);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(8px, -4px, 0) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translate3d(6px, 10px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-4px, 24px, 0) scale(0.84);
+  }
+}
+
+.qd-fly-horizontal {
+  animation: qdFlyHorizontal 1.35s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.qd-fly-vertical {
+  animation: qdFlyVertical 1.35s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 .saas-card {
   transition:
     transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -586,7 +633,9 @@
   }
   .saas-section-reveal,
   .saas-card,
-  .neu-btn-secondary {
+  .neu-btn-secondary,
+  .qd-fly-horizontal,
+  .qd-fly-vertical {
     animation: none !important;
     transition: none !important;
   }

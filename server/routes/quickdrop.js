@@ -126,6 +126,45 @@ function checkRateLimit(req) {
   };
 }
 
+function sanitizeDeviceInfo(raw, fallbackLabel = 'Connected Device') {
+  if (!raw || typeof raw !== 'object') return null;
+  const allowedTypes = new Set(['laptop', 'desktop', 'smartphone', 'tablet']);
+  const rawType = String(raw.type || '').toLowerCase();
+  const type = allowedTypes.has(rawType) ? rawType : 'smartphone';
+  const label = String(raw.label || fallbackLabel)
+    .replace(/[<>]/g, '')
+    .trim()
+    .slice(0, 48);
+  return {
+    type,
+    label: label || fallbackLabel,
+  };
+}
+
+function parseDeviceField(val, fallbackLabel) {
+  if (!val) return null;
+  if (typeof val === 'object') return sanitizeDeviceInfo(val, fallbackLabel);
+  try {
+    return sanitizeDeviceInfo(JSON.parse(String(val)), fallbackLabel);
+  } catch {
+    return null;
+  }
+}
+
+function refreshReceiverPresence(session) {
+  if (!session?.receiver) return;
+  const STALE_MS = 12000;
+  if (
+    session.receiver.connected &&
+    Date.now() - session.receiver.lastSeenAt > STALE_MS &&
+    session.status === 'connected'
+  ) {
+    session.receiver.connected = false;
+    session.receiver.disconnectedAt = Date.now();
+    session.status = 'waiting';
+  }
+}
+
 function timingSafeEqualStr(a, b) {
   const bufA = Buffer.from(String(a || ''), 'utf8');
   const bufB = Buffer.from(String(b || ''), 'utf8');
@@ -202,6 +241,11 @@ router.post('/sessions', upload.array('files', MAX_FILES), (req, res) => {
   const now = Date.now();
   const expiresAt = now + SESSION_TTL_MS;
   const oneTime = String(req.body?.oneTime || 'false').toLowerCase() === 'true';
+  const senderDevice =
+    parseDeviceField(req.body?.senderDevice, 'Sender Device') || {
+      type: 'laptop',
+      label: 'Sender Device',
+    };
 
   const files = uploadedFiles.map((f) => {
     const [fileId] = f.filename.split('__');
@@ -226,6 +270,8 @@ router.post('/sessions', upload.array('files', MAX_FILES), (req, res) => {
     oneTime,
     status: 'waiting', // waiting | connected | downloading | completed | expired | cancelled
     dirPath: req.qdDirPath || path.join(QUICKDROP_ROOT, sessionId),
+    senderDevice,
+    receiver: null,
     files,
     downloadsCount: 0,
   };
@@ -242,6 +288,8 @@ router.post('/sessions', upload.array('files', MAX_FILES), (req, res) => {
     ttlSeconds: SESSION_TTL_MS / 1000,
     oneTime,
     status: session.status,
+    senderDevice: session.senderDevice,
+    receiver: null,
     files: files.map(({ fileId, name, size, mimeType }) => ({
       fileId,
       name,
@@ -302,6 +350,18 @@ router.post('/resolve', (req, res) => {
     session.status = 'connected';
   }
 
+  const receiverDevice =
+    parseDeviceField(req.body?.receiverDevice, 'Connected Device') || {
+      type: 'smartphone',
+      label: 'Connected Device',
+    };
+  session.receiver = {
+    ...receiverDevice,
+    connected: true,
+    connectedAt: session.receiver?.connectedAt || Date.now(),
+    lastSeenAt: Date.now(),
+  };
+
   return res.json({
     sessionId: session.sessionId,
     code: session.code,
@@ -310,6 +370,8 @@ router.post('/resolve', (req, res) => {
     expiresAt: session.expiresAt,
     remainingMs: Math.max(0, session.expiresAt - Date.now()),
     oneTime: session.oneTime,
+    senderDevice: session.senderDevice,
+    receiver: session.receiver,
     files: session.files.map(({ fileId, name, size, mimeType, downloaded }) => ({
       fileId,
       name,
@@ -334,6 +396,8 @@ router.get('/sessions/:sessionId/status', (req, res) => {
 
   if (Date.now() >= session.expiresAt && session.status !== 'completed' && session.status !== 'cancelled') {
     expireSession(session, 'expired');
+  } else {
+    refreshReceiverPresence(session);
   }
 
   return res.json({
@@ -342,6 +406,8 @@ router.get('/sessions/:sessionId/status', (req, res) => {
     expiresAt: session.expiresAt,
     remainingMs: Math.max(0, session.expiresAt - Date.now()),
     downloadsCount: session.downloadsCount,
+    senderDevice: session.senderDevice,
+    receiver: session.receiver,
     files: session.files.map(({ fileId, name, size, mimeType, downloaded }) => ({
       fileId,
       name,
@@ -350,6 +416,38 @@ router.get('/sessions/:sessionId/status', (req, res) => {
       downloaded,
     })),
   });
+});
+
+router.post('/sessions/:sessionId/heartbeat', (req, res) => {
+  const session = sessions.get(req.params.sessionId);
+  const token = String(req.body?.token || req.query.token || '');
+  if (!session || !timingSafeEqualStr(session.downloadToken, token)) {
+    return res.status(403).json({ error: 'Unauthorized heartbeat.' });
+  }
+  if (Date.now() >= session.expiresAt || session.status === 'expired' || session.status === 'cancelled') {
+    return res.status(410).json({ error: 'Session is no longer active.' });
+  }
+  if (session.receiver) {
+    session.receiver.connected = true;
+    session.receiver.lastSeenAt = Date.now();
+  }
+  return res.json({ ok: true, status: session.status });
+});
+
+router.post('/sessions/:sessionId/disconnect', (req, res) => {
+  const session = sessions.get(req.params.sessionId);
+  const token = String(req.body?.token || req.query.token || '');
+  if (!session || !timingSafeEqualStr(session.downloadToken, token)) {
+    return res.status(403).json({ error: 'Unauthorized disconnect.' });
+  }
+  if (session.receiver) {
+    session.receiver.connected = false;
+    session.receiver.disconnectedAt = Date.now();
+  }
+  if (session.status === 'connected' || session.status === 'downloading') {
+    session.status = 'waiting';
+  }
+  return res.json({ ok: true, status: session.status });
 });
 
 router.get('/sessions/:sessionId/files/:fileId', (req, res) => {

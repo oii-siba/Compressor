@@ -1,6 +1,43 @@
 // In-memory handoff for passing processed files from Compressor/Converter into QuickDrop
 let pendingQuickDropTransferFiles = [];
 
+export function detectDeviceInfo() {
+  if (typeof navigator === 'undefined') {
+    return { type: 'laptop', label: 'Sender Device' };
+  }
+  const ua = navigator.userAgent || '';
+  const isTouch =
+    typeof window !== 'undefined' &&
+    (navigator.maxTouchPoints > 0 || window.matchMedia?.('(pointer: coarse)')?.matches);
+  const width = typeof window !== 'undefined' ? window.innerWidth : 1280;
+
+  if (/iPhone/i.test(ua)) {
+    return { type: 'smartphone', label: 'iPhone' };
+  }
+  if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && isTouch)) {
+    return { type: 'tablet', label: 'iPad' };
+  }
+  if (/Android/i.test(ua)) {
+    if (/Mobile/i.test(ua) || width < 768) {
+      return { type: 'smartphone', label: 'Android Phone' };
+    }
+    return { type: 'tablet', label: 'Android Tablet' };
+  }
+  if (/Mobile/i.test(ua)) {
+    return { type: 'smartphone', label: 'Mobile Phone' };
+  }
+  if (/Macintosh|Mac OS X/i.test(ua)) {
+    return { type: 'laptop', label: 'Mac' };
+  }
+  if (/Windows/i.test(ua)) {
+    return { type: width >= 1440 ? 'desktop' : 'laptop', label: width >= 1440 ? 'Windows PC' : 'Windows Laptop' };
+  }
+  if (/Linux/i.test(ua)) {
+    return { type: width >= 1440 ? 'desktop' : 'laptop', label: 'Linux PC' };
+  }
+  return { type: width >= 1440 ? 'desktop' : 'laptop', label: 'Desktop Browser' };
+}
+
 export function setPendingQuickDropFiles(files = []) {
   pendingQuickDropTransferFiles = Array.isArray(files) ? files.filter(Boolean) : [];
 }
@@ -27,6 +64,7 @@ export function createQuickDropSession({ files, oneTime = false, onProgress, sig
 
     const formData = new FormData();
     formData.append('oneTime', String(Boolean(oneTime)));
+    formData.append('senderDevice', JSON.stringify(detectDeviceInfo()));
     files.forEach((file) => {
       formData.append('files', file, file.name || 'file');
     });
@@ -84,13 +122,37 @@ export async function resolveQuickDropSession({ code, sessionId, token }) {
   const res = await fetch('/api/quickdrop/resolve', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code, sessionId, token }),
+    body: JSON.stringify({
+      code,
+      sessionId,
+      token,
+      receiverDevice: detectDeviceInfo(),
+    }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Unable to connect (${res.status})`);
   }
   return data;
+}
+
+export async function sendQuickDropHeartbeat(sessionId, token) {
+  if (!sessionId || !token) return;
+  await fetch(`/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/heartbeat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  }).catch(() => {});
+}
+
+export function disconnectQuickDropReceiver(sessionId, token) {
+  if (!sessionId || !token) return;
+  fetch(`/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/disconnect`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+    keepalive: true,
+  }).catch(() => {});
 }
 
 export async function getQuickDropStatus(sessionId, token) {

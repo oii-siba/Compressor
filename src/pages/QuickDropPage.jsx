@@ -31,18 +31,22 @@ import {
 import PageShell from '../components/PageShell';
 import LandingFooterSection from '../components/LandingFooterSection';
 import QuickDropQrScannerModal from '../components/QuickDropQrScannerModal';
+import QuickDropDeviceTransfer from '../components/QuickDropDeviceTransfer';
 import { formatBytes } from '../utils/compressFile';
 import {
   buildQuickDropShareUrl,
   cancelQuickDropSession,
   consumePendingQuickDropFiles,
   createQuickDropSession,
+  detectDeviceInfo,
+  disconnectQuickDropReceiver,
   getQuickDropCapabilities,
   getQuickDropFileUrl,
   getQuickDropStatus,
   getQuickDropZipUrl,
   parseQuickDropInput,
   resolveQuickDropSession,
+  sendQuickDropHeartbeat,
 } from '../services/quickdrop';
 
 const STATUS_LABELS = {
@@ -142,6 +146,7 @@ export default function QuickDropPage() {
   const [receiveError, setReceiveError] = useState('');
   const [receiverSession, setReceiverSession] = useState(null);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const localDevice = useMemo(() => detectDeviceInfo(), []);
   const [openFaq, setOpenFaq] = useState(() => {
     try {
       const saved = localStorage.getItem('quickdrop_faq_open_index_v1');
@@ -269,7 +274,17 @@ export default function QuickDropPage() {
       try {
         const st = await getQuickDropStatus(senderSession.sessionId, senderSession.senderToken);
         setSendStatus(st.status);
-        setSenderSession((prev) => (prev ? { ...prev, files: st.files, status: st.status } : prev));
+        setSenderSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                files: st.files,
+                status: st.status,
+                receiver: st.receiver || null,
+                senderDevice: st.senderDevice || prev.senderDevice,
+              }
+            : prev
+        );
         if (['expired', 'cancelled', 'completed'].includes(st.status)) {
           clearInterval(pollId);
         }
@@ -283,6 +298,28 @@ export default function QuickDropPage() {
       clearInterval(pollId);
     };
   }, [senderSession?.sessionId, senderSession?.senderToken, senderSession?.expiresAt, sendStatus]);
+
+  // Receiver heartbeat + clean disconnect notification
+  useEffect(() => {
+    const sid = receiverSession?.sessionId;
+    const token = receiverSession?.downloadToken;
+    if (!sid || !token) return undefined;
+
+    const hbId = setInterval(() => {
+      sendQuickDropHeartbeat(sid, token);
+    }, 5000);
+
+    const onPageHide = () => {
+      disconnectQuickDropReceiver(sid, token);
+    };
+    window.addEventListener('pagehide', onPageHide);
+
+    return () => {
+      clearInterval(hbId);
+      window.removeEventListener('pagehide', onPageHide);
+      disconnectQuickDropReceiver(sid, token);
+    };
+  }, [receiverSession?.sessionId, receiverSession?.downloadToken]);
 
   const addFiles = (fileList) => {
     const incoming = Array.from(fileList || []);
@@ -431,44 +468,89 @@ export default function QuickDropPage() {
             </div>
           </div>
 
-          {/* Laptop -> Mobile Visual Illustration */}
+          {/* Laptop -> Mobile Visual Illustration OR Live Connected Device Transfer */}
           <div className="lg:col-span-5">
-            <div className="relative rounded-3xl bg-gradient-to-br from-orange-50/90 via-white to-purple-50/80 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800/80 border border-orange-100/90 dark:border-slate-800 p-6 shadow-[0_18px_46px_rgba(244,81,30,0.1)]">
-              <div className="flex items-center justify-between gap-3">
-                {/* Laptop Card */}
-                <div className="flex-1 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 p-3.5 shadow-sm text-center">
-                  <div className="w-10 h-10 rounded-xl bg-orange-50 dark:bg-orange-950/40 text-[#F4511E] flex items-center justify-center mx-auto mb-2">
-                    <Laptop className="w-5 h-5" />
-                  </div>
-                  <p className="text-xs font-bold text-slate-800 dark:text-white">Laptop</p>
-                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Select &amp; Drop
-                  </p>
-                </div>
+            {senderSession || sendStatus === 'uploading' || sendStatus === 'preparing' ? (
+              <QuickDropDeviceTransfer
+                senderDevice={senderSession?.senderDevice || localDevice}
+                receiver={senderSession?.receiver || null}
+                status={sendStatus}
+                files={
+                  senderSession?.files ||
+                  selectedFiles.map((f, idx) => ({
+                    fileId: String(idx),
+                    name: f.name,
+                    size: f.size,
+                    mimeType: f.type,
+                    downloaded: false,
+                  }))
+                }
+                uploadProgress={uploadProgress}
+                code={senderSession?.code}
+              />
+            ) : (
+            <div className="relative">
+              {/* Soft orange-purple ambient glow */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-3 rounded-[32px] bg-gradient-to-tr from-orange-400/20 via-pink-400/10 to-purple-500/20 dark:from-orange-500/15 dark:to-purple-500/15 blur-2xl"
+              />
 
-                {/* Animated Transfer Bridge */}
-                <div className="flex flex-col items-center gap-1 px-1">
-                  <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#FF6D00] to-[#9333ea] text-white text-[10px] font-bold tracking-wider uppercase shadow-xs">
-                    482 731
-                  </span>
-                  <div className="flex items-center gap-1 text-[#F4511E]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF6D00] animate-ping motion-reduce:animate-none" />
-                    <ArrowRight className="w-4 h-4" />
-                  </div>
-                </div>
+              {/* Glassmorphism transfer showcase card */}
+              <div className="relative rounded-[28px] bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border border-white/90 dark:border-slate-700/80 ring-1 ring-orange-200/50 dark:ring-slate-700/50 p-5 sm:p-7 shadow-[0_24px_60px_rgba(244,81,30,0.12),0_10px_28px_rgba(15,23,42,0.06)] overflow-hidden">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-br from-orange-50/60 via-white/40 to-purple-50/60 dark:from-orange-950/15 dark:via-slate-900/40 dark:to-purple-950/20"
+                />
 
-                {/* Mobile Card */}
-                <div className="flex-1 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 p-3.5 shadow-sm text-center">
-                  <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center mx-auto mb-2">
-                    <Smartphone className="w-5 h-5" />
+                <div className="relative flex items-center justify-between gap-2.5 sm:gap-4">
+                  {/* Laptop Mini-Card */}
+                  <div className="flex-1 min-w-0 rounded-[22px] bg-white/95 dark:bg-slate-950/90 border border-orange-100/90 dark:border-slate-800 p-4 sm:p-5 shadow-[0_10px_26px_rgba(244,81,30,0.08)] text-center gentle-bob motion-reduce:animate-none">
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-50 to-orange-100/80 dark:from-orange-950/60 dark:to-orange-900/30 ring-1 ring-orange-200/60 dark:ring-orange-800/50 text-[#F4511E] flex items-center justify-center mx-auto mb-2.5 shadow-xs">
+                      <Laptop className="w-5 h-5" />
+                    </div>
+                    <p className="text-[13px] font-bold text-slate-900 dark:text-white tracking-tight">
+                      Laptop
+                    </p>
+                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                      Select &amp; Drop
+                    </p>
                   </div>
-                  <p className="text-xs font-bold text-slate-800 dark:text-white">Phone</p>
-                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Scan &amp; Save
-                  </p>
+
+                  {/* Animated Transfer Bridge */}
+                  <div className="flex flex-col items-center gap-2 px-1 shrink-0">
+                    <span className="px-3 py-1 rounded-full bg-gradient-to-r from-[#FF6D00] via-[#F4511E] to-[#9333ea] text-white font-mono text-[11px] font-extrabold tracking-[0.15em] shadow-[0_6px_18px_rgba(244,81,30,0.34)] ring-1 ring-white/30">
+                      482 731
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#FF6D00] animate-ping motion-reduce:animate-none" />
+                      <span className="w-5 sm:w-7 h-[2px] rounded-full bg-gradient-to-r from-[#FF6D00] to-[#9333ea] opacity-75" />
+                      <span className="w-6 h-6 rounded-full bg-orange-50 dark:bg-orange-950/50 border border-orange-200/80 dark:border-orange-800/60 flex items-center justify-center text-[#F4511E] shadow-xs">
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Mobile Mini-Card */}
+                  <div
+                    style={{ animationDelay: '0.8s' }}
+                    className="flex-1 min-w-0 rounded-[22px] bg-white/95 dark:bg-slate-950/90 border border-purple-100/90 dark:border-slate-800 p-4 sm:p-5 shadow-[0_10px_26px_rgba(147,51,234,0.08)] text-center gentle-bob motion-reduce:animate-none"
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-purple-50 to-purple-100/80 dark:from-purple-950/60 dark:to-purple-900/30 ring-1 ring-purple-200/60 dark:ring-purple-800/50 text-purple-600 dark:text-purple-400 flex items-center justify-center mx-auto mb-2.5 shadow-xs">
+                      <Smartphone className="w-5 h-5" />
+                    </div>
+                    <p className="text-[13px] font-bold text-slate-900 dark:text-white tracking-tight">
+                      Phone
+                    </p>
+                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                      Scan &amp; Save
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
+            )}
           </div>
         </section>
 
