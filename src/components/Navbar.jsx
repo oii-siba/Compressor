@@ -12,6 +12,7 @@ import {
   FileArchive,
   RefreshCw,
   Code2,
+  Send,
   Sun,
   Moon,
 } from 'lucide-react';
@@ -342,6 +343,16 @@ export default function Navbar() {
                       <RefreshCw className="w-4 h-4 text-slate-400" />
                       <span>Converter</span>
                     </Link>
+                    <Link
+                      to="/quickdrop"
+                      role="menuitem"
+                      tabIndex={dashboardMenuOpen ? 0 : -1}
+                      onClick={() => setDashboardMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-4 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <Send className="w-4 h-4 text-[#F4511E]" />
+                      <span>QuickDrop</span>
+                    </Link>
                   </div>
                 </div>
               </div>
@@ -555,7 +566,7 @@ export default function Navbar() {
 
         {/* Main Navigation Links */}
         <div className="flex flex-col gap-1">
-          {NAV_LINKS.map((item) => {
+          {[...NAV_LINKS, { label: 'QuickDrop', to: '/quickdrop', icon: Send }].map((item) => {
             const active = isRouteActive(item.to);
             const Icon = item.icon;
             return (
