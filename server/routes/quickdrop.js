@@ -329,14 +329,15 @@ router.post('/sessions/:sessionId/request', (req, res) => {
     expireSession(session, 'expired');
     return res.status(410).json({ error: 'Session has expired.' });
   }
-  if (session.status === 'sending' || session.status === 'transfer_completed') {
-    return res.status(409).json({ error: 'A transfer is already in progress or completed.' });
+  if (session.status === 'sending') {
+    return res.status(409).json({ error: 'A transfer is already in progress.' });
   }
   const proposedFiles = sanitizeProposedFiles(req.body?.proposedFiles);
   if (proposedFiles.length === 0) {
     return res.status(400).json({ error: 'Select at least one file to request transfer.' });
   }
   session.proposedFiles = proposedFiles;
+  session.files = [];
   session.oneTime = Boolean(req.body?.oneTime);
   session.status = session.receiver?.connected ? 'request_pending' : 'waiting';
 
@@ -344,6 +345,31 @@ router.post('/sessions/:sessionId/request', (req, res) => {
     sessionId: session.sessionId,
     status: session.status,
     proposedFiles: session.proposedFiles,
+  });
+});
+
+router.post('/sessions/:sessionId/ready', (req, res) => {
+  cleanExpiredQuickDropSessions();
+  const session = sessions.get(req.params.sessionId);
+  const token = String(req.body?.token || '');
+  if (!session || !timingSafeEqualStr(session.downloadToken, token)) {
+    return res.status(403).json({ error: 'Unauthorized request.' });
+  }
+  if (Date.now() >= session.expiresAt || session.status === 'expired' || session.status === 'cancelled') {
+    return res.status(410).json({ error: 'Session is no longer active.' });
+  }
+  session.proposedFiles = [];
+  session.files = [];
+  session.status = 'connected';
+  if (session.receiver) {
+    session.receiver.connected = true;
+    session.receiver.lastSeenAt = Date.now();
+  }
+  return res.json({
+    sessionId: session.sessionId,
+    status: session.status,
+    proposedFiles: [],
+    files: [],
   });
 });
 

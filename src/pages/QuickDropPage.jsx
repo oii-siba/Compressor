@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import {
+  ArrowLeft,
   ArrowRight,
   Camera,
   Check,
@@ -15,6 +16,7 @@ import {
   Laptop,
   Link2,
   Loader2,
+  LogOut,
   Music,
   Plus,
   QrCode,
@@ -44,6 +46,7 @@ import {
   getQuickDropFileUrl,
   getQuickDropStatus,
   getQuickDropZipUrl,
+  markQuickDropReceiverReady,
   parseQuickDropInput,
   requestQuickDropTransfer,
   resolveQuickDropSession,
@@ -153,6 +156,7 @@ export default function QuickDropPage() {
   const [receiveLoading, setReceiveLoading] = useState(false);
   const [receiveError, setReceiveError] = useState('');
   const [receiverSession, setReceiverSession] = useState(null);
+  const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const localDevice = useMemo(() => detectDeviceInfo(), []);
   const [openFaq, setOpenFaq] = useState(() => {
@@ -341,7 +345,6 @@ export default function QuickDropPage() {
     return () => {
       clearInterval(hbId);
       window.removeEventListener('pagehide', onPageHide);
-      disconnectQuickDropReceiver(sid, token);
     };
   }, [receiverSession?.sessionId, receiverSession?.downloadToken]);
 
@@ -458,6 +461,52 @@ export default function QuickDropPage() {
     } finally {
       setReceiveLoading(false);
     }
+  };
+
+  const handleReceiverDone = () => {
+    setReceiverSession(null);
+    setReceiveInput('');
+    setReceiveError('');
+    setConfirmDisconnectOpen(false);
+  };
+
+  const handleReceiveMoreFiles = async () => {
+    if (!receiverSession?.sessionId || !receiverSession?.downloadToken) return;
+    setReceiveError('');
+    setReceiveLoading(true);
+    try {
+      const res = await markQuickDropReceiverReady(
+        receiverSession.sessionId,
+        receiverSession.downloadToken
+      );
+      setReceiverSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: res.status || 'connected',
+              proposedFiles: [],
+              files: [],
+            }
+          : prev
+      );
+    } catch (err) {
+      setReceiveError(err?.message || 'Unable to reset receiver state.');
+    } finally {
+      setReceiveLoading(false);
+    }
+  };
+
+  const handleConfirmDisconnect = () => {
+    if (receiverSession?.sessionId && receiverSession?.downloadToken) {
+      disconnectQuickDropReceiver(
+        receiverSession.sessionId,
+        receiverSession.downloadToken
+      );
+    }
+    setConfirmDisconnectOpen(false);
+    setReceiverSession(null);
+    setReceiveInput('');
+    setReceiveError('');
   };
 
   const handleCancelUploadOrSession = async () => {
@@ -1050,21 +1099,37 @@ export default function QuickDropPage() {
                       Connected to {receiverSession.senderDevice?.label || 'Sender'} ({formatCodeDisplay(receiverSession.code)})
                     </span>
                   </span>
-                  {receiverSession.files?.length > 1 &&
-                    (receiverSession.status === 'transfer_completed' ||
-                      receiverSession.status === 'receiver_downloaded') && (
-                      <a
-                        href={getQuickDropZipUrl(
-                          receiverSession.sessionId,
-                          receiverSession.downloadToken
-                        )}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#FF6D00] to-[#F4511E] text-white text-xs font-semibold px-3.5 py-2 shadow-xs"
-                      >
-                        <FileArchive className="w-3.5 h-3.5" />
-                        <span>Download All (ZIP)</span>
-                      </a>
-                    )}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleReceiverDone}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-slate-300 px-2.5 py-1.5 text-[11.5px] font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDisconnectOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50/70 dark:bg-red-950/20 hover:bg-red-50 px-2.5 py-1.5 text-[11.5px] font-semibold text-red-600 dark:text-red-400 transition-colors"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Disconnect</span>
+                    </button>
+                  </div>
                 </div>
+
+                {receiverSession.status === 'connected' &&
+                  (receiverSession.proposedFiles?.length || 0) === 0 && (
+                    <div className="rounded-2xl bg-slate-50/80 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4 text-center space-y-1">
+                      <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                        Ready to Receive Files
+                      </p>
+                      <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                        Waiting for {receiverSession.senderDevice?.label || 'the sender'} to send a new transfer request.
+                      </p>
+                    </div>
+                  )}
 
                 {/* Incoming Transfer Request Modal/Card */}
                 {(receiverSession.status === 'request_pending' ||
@@ -1140,9 +1205,23 @@ export default function QuickDropPage() {
 
                 {(receiverSession.status === 'transfer_completed' ||
                   receiverSession.status === 'receiver_downloaded') && (
-                  <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 px-3.5 py-2.5 flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>File Received Successfully</span>
+                  <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                    <span className="inline-flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>File Received Successfully</span>
+                    </span>
+                    {receiverSession.files?.length > 1 && (
+                      <a
+                        href={getQuickDropZipUrl(
+                          receiverSession.sessionId,
+                          receiverSession.downloadToken
+                        )}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#FF6D00] to-[#F4511E] text-white text-[11.5px] font-semibold px-3 py-1.5 shadow-xs"
+                      >
+                        <FileArchive className="w-3.5 h-3.5" />
+                        <span>Download All (ZIP)</span>
+                      </a>
+                    )}
                   </div>
                 )}
 
@@ -1182,6 +1261,29 @@ export default function QuickDropPage() {
                     );
                   })}
                 </ul>
+                )}
+
+                {(receiverSession.status === 'transfer_completed' ||
+                  receiverSession.status === 'receiver_downloaded') && (
+                  <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={receiveLoading}
+                      onClick={handleReceiveMoreFiles}
+                      className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#FF6D00] to-[#F4511E] hover:brightness-105 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 shadow-[0_6px_16px_rgba(244,81,30,0.26)] transition-all"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Receive More Files</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleReceiverDone}
+                      className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold px-4 py-2.5 transition-colors"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Done / Back to QuickDrop</span>
+                    </button>
+                  </div>
                 )}
               </div>
             )}
@@ -1304,6 +1406,48 @@ export default function QuickDropPage() {
           handleConnect(rawValue);
         }}
       />
+
+      {confirmDisconnectOpen && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Disconnect QuickDrop session"
+          onClick={() => setConfirmDisconnectOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3 className="font-serif font-bold text-lg text-slate-900 dark:text-white">
+                Disconnect Device?
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                This will end your current QuickDrop pairing with{' '}
+                {receiverSession?.senderDevice?.label || 'the sender'}. You can reconnect anytime
+                using a QR code or 6-digit code.
+              </p>
+            </div>
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmDisconnectOpen(false)}
+                className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold px-4 py-2.5"
+              >
+                Keep Connected
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDisconnect}
+                className="flex-1 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-4 py-2.5"
+              >
+                Disconnect
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </PageShell>
   );
 }

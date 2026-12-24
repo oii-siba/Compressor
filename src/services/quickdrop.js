@@ -99,6 +99,19 @@ export async function requestQuickDropTransfer(sessionId, senderToken, proposedF
   return data;
 }
 
+export async function markQuickDropReceiverReady(sessionId, token) {
+  const res = await fetch(`/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/ready`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to reset receiver state (${res.status})`);
+  }
+  return data;
+}
+
 export async function respondToQuickDropRequest(sessionId, token, decision) {
   const res = await fetch(`/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/respond`, {
     method: 'POST',
