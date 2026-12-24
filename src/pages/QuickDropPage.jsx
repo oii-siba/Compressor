@@ -638,9 +638,9 @@ export default function QuickDropPage() {
 
   return (
     <PageShell showFloatingIcons>
-      <div className="saas-section-reveal max-w-[1060px] w-full mx-auto px-4 sm:px-6 pt-7 sm:pt-10 pb-10 space-y-14">
+      <div className="saas-section-reveal max-w-[1060px] w-full mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-8 space-y-9 sm:space-y-11">
         {/* 1. Hero Section */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
           <div className="lg:col-span-7 text-center lg:text-left space-y-4">
             <div className="inline-flex items-center gap-2 rounded-full bg-orange-50/90 dark:bg-orange-950/40 border border-orange-200/70 dark:border-orange-800/60 px-3.5 py-1 text-[11.5px] font-semibold text-[#d93d0e] dark:text-orange-300 shadow-[0_2px_10px_rgba(244,81,30,0.08)]">
               <span className="w-1.5 h-1.5 rounded-full bg-[#F24E1E] animate-pulse motion-reduce:animate-none" />
@@ -764,26 +764,26 @@ export default function QuickDropPage() {
           </div>
         </section>
 
-        {/* 2. Two-Column Send & Receive Workspace */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        {/* 2. Compact Two-Column Send & Receive Workspace */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
           {/* SEND FILES CARD */}
           <div
             ref={sendSectionRef}
-            className="saas-card bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-[0_14px_40px_rgba(15,23,42,0.06)] p-5 sm:p-7 space-y-5"
+            className="lg:col-span-6 saas-card bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-[0_12px_32px_rgba(15,23,42,0.06)] p-4 sm:p-5 space-y-3.5 min-w-0"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div>
-                <h2 className="font-serif font-bold text-2xl text-slate-900 dark:text-white">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="font-serif font-bold text-xl sm:text-[22px] text-slate-900 dark:text-white leading-tight">
                   Send Files
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Up to 10 files • Max {formatBytes(maxFileSizeBytes)} per file (uploaded one by one)
+                <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Up to 10 files • Max {formatBytes(maxFileSizeBytes)} per file
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {senderSession && (
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                       senderSession.receiver?.connected
                         ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200/80 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
                         : senderSession.receiver && !senderSession.receiver.connected
@@ -809,7 +809,7 @@ export default function QuickDropPage() {
                     </span>
                   </span>
                 )}
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 dark:border-orange-800/60 px-3 py-1 text-[11px] font-semibold text-[#F4511E]">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 dark:border-orange-800/60 px-2.5 py-0.5 text-[11px] font-semibold text-[#F4511E]">
                   {STATUS_LABELS[sendStatus] || 'Ready'}
                 </span>
               </div>
@@ -817,7 +817,7 @@ export default function QuickDropPage() {
 
             {!senderSession || sendStatus === 'declined' ? (
               <>
-                {/* Dropzone */}
+                {/* Compact Dropzone */}
                 <div
                   role="button"
                   tabIndex={0}
@@ -838,7 +838,7 @@ export default function QuickDropPage() {
                     setIsDragging(false);
                     addFiles(e.dataTransfer?.files);
                   }}
-                  className={`rounded-2xl border-2 border-dashed p-6 sm:p-8 text-center cursor-pointer transition-all ${
+                  className={`rounded-2xl border-2 border-dashed p-4 sm:p-5 text-center cursor-pointer transition-all ${
                     isDragging
                       ? 'border-[#F4511E] bg-orange-50/70 dark:bg-orange-950/25'
                       : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 hover:border-[#F4511E]/60'
@@ -854,36 +854,42 @@ export default function QuickDropPage() {
                       e.target.value = '';
                     }}
                   />
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FF6D00] to-[#F4511E] text-white flex items-center justify-center mx-auto mb-3 shadow-[0_8px_20px_rgba(244,81,30,0.28)]">
-                    <UploadCloud className="w-6 h-6" />
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF6D00] to-[#F4511E] text-white flex items-center justify-center mx-auto mb-2 shadow-[0_6px_16px_rgba(244,81,30,0.26)]">
+                    <UploadCloud className="w-5 h-5" />
                   </div>
-                  <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                  <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">
                     Drag &amp; drop files here, or tap to select
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Images, PDFs, videos, archives, and documents • Max {formatBytes(maxFileSizeBytes)} per file
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Images, PDFs, videos, archives &amp; docs • Max {formatBytes(maxFileSizeBytes)}/file
                   </p>
                 </div>
 
-                {/* Selected File List */}
+                {/* Selected File List & Summary */}
                 {selectedFiles.length > 0 && (
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 px-3 py-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                       <span className="font-semibold text-slate-700 dark:text-slate-200">
-                        {selectedFiles.length} {selectedFiles.length === 1 ? 'file' : 'files'} selected
+                        {selectedFiles.length}/10 {selectedFiles.length === 1 ? 'file' : 'files'}
                       </span>
-                      <span>Total: {formatBytes(totalSelectedSize)}</span>
+                      <div className="flex items-center gap-2">
+                        <span>Total: <strong className="text-slate-700 dark:text-slate-200">{formatBytes(totalSelectedSize)}</strong></span>
+                        <span aria-hidden="true">•</span>
+                        <span>Max {formatBytes(maxFileSizeBytes)}/file</span>
+                      </div>
                     </div>
 
-                    <ul className="max-h-56 overflow-y-auto space-y-2 pr-1">
+                    <ul className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
                       {selectedFiles.map((file, idx) => {
                         const Icon = getFileIcon(file.name, file.type);
                         return (
                           <li
                             key={`${file.name}-${file.size}-${idx}`}
-                            className="flex items-center gap-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2.5"
+                            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-2.5 py-2 min-w-0"
                           >
-                            <Icon className="w-4 h-4 text-[#F4511E] shrink-0" />
+                            <div className="w-7 h-7 rounded-lg bg-orange-50 dark:bg-orange-950/40 flex items-center justify-center shrink-0">
+                              <Icon className="w-3.5 h-3.5 text-[#F4511E]" />
+                            </div>
                             <div className="min-w-0 flex-1">
                               <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
                                 {file.name}
@@ -897,7 +903,7 @@ export default function QuickDropPage() {
                               onClick={() => handleRemoveFile(idx)}
                               disabled={sendStatus === 'uploading'}
                               aria-label={`Remove ${file.name}`}
-                              className="p-1 text-slate-400 hover:text-red-600 transition-colors disabled:opacity-40"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors disabled:opacity-40 shrink-0"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -909,15 +915,15 @@ export default function QuickDropPage() {
                 )}
 
                 {/* One-time download option */}
-                <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                <label className="flex items-center gap-2 text-[11.5px] text-slate-600 dark:text-slate-300 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={oneTime}
                     onChange={(e) => setOneTime(e.target.checked)}
                     disabled={sendStatus === 'uploading'}
-                    className="accent-[#F4511E] rounded"
+                    className="accent-[#F4511E] rounded shrink-0"
                   />
-                  <span>One-time transfer (auto-delete immediately after download)</span>
+                  <span>One-time transfer (auto-delete after download)</span>
                 </label>
 
                 {/* Upload Progress */}
@@ -959,9 +965,9 @@ export default function QuickDropPage() {
               </>
             ) : (
               /* Active Session + Receiver Acceptance + Sender Confirmation Panel */
-              <div className="space-y-5 text-center">
+              <div className="space-y-3.5 text-center">
                 {sendStatus === 'accepted' && (
-                  <div className="rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 p-4 space-y-3 text-left">
+                  <div className="rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 p-3.5 space-y-2.5 text-left">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -978,7 +984,7 @@ export default function QuickDropPage() {
                       type="button"
                       disabled={!senderSession.receiver?.connected}
                       onClick={handleConfirmSend}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#FF6D00] to-[#F4511E] hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold px-5 py-3 shadow-[0_8px_20px_rgba(244,81,30,0.3)] transition-all"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#FF6D00] to-[#F4511E] hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold px-5 py-2.5 shadow-[0_8px_20px_rgba(244,81,30,0.3)] transition-all"
                     >
                       <Send className="w-4 h-4" />
                       <span>
@@ -1112,26 +1118,26 @@ export default function QuickDropPage() {
                   </div>
                 )}
 
-                <div className="rounded-2xl bg-gradient-to-b from-orange-50/80 to-white dark:from-slate-950 dark:to-slate-900 border border-orange-200/80 dark:border-slate-800 p-5 space-y-4">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#F4511E]">
+                <div className="rounded-2xl bg-gradient-to-b from-orange-50/80 to-white dark:from-slate-950 dark:to-slate-900 border border-orange-200/80 dark:border-slate-800 p-4 space-y-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#F4511E]">
                     QuickDrop Session Ready
                   </p>
 
                   {qrDataUrl && (
-                    <div className="inline-block rounded-2xl bg-white p-3 shadow-md border border-slate-100">
+                    <div className="inline-block rounded-2xl bg-white p-2.5 shadow-sm border border-slate-100">
                       <img
                         src={qrDataUrl}
                         alt="QuickDrop QR code"
-                        className="w-44 h-44 sm:w-48 sm:h-48 mx-auto"
+                        className="w-36 h-36 sm:w-40 sm:h-40 mx-auto"
                       />
                     </div>
                   )}
 
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
                       6-Digit Pairing Code
                     </p>
-                    <p className="mt-1 font-mono text-3xl sm:text-4xl font-extrabold tracking-[0.18em] text-slate-900 dark:text-white">
+                    <p className="mt-0.5 font-mono text-2xl sm:text-3xl font-extrabold tracking-[0.18em] text-slate-900 dark:text-white">
                       {formatCodeDisplay(senderSession.code)}
                     </p>
                   </div>
@@ -1186,11 +1192,11 @@ export default function QuickDropPage() {
                 </div>
 
                 {/* Session Files */}
-                <ul className="text-left space-y-1.5">
+                <ul className="text-left space-y-1 max-h-36 overflow-y-auto pr-1">
                   {(senderSession.files?.length ? senderSession.files : senderSession.proposedFiles || []).map((f) => (
                     <li
                       key={f.fileId || f.name}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 px-3 py-1.5 text-xs min-w-0"
                     >
                       <span className="truncate font-medium text-slate-700 dark:text-slate-200">
                         {f.name}
@@ -1225,22 +1231,22 @@ export default function QuickDropPage() {
           {/* RECEIVE FILES CARD */}
           <div
             ref={receiveSectionRef}
-            className="saas-card bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-[0_14px_40px_rgba(15,23,42,0.06)] p-5 sm:p-7 space-y-5"
+            className="lg:col-span-6 saas-card bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-[0_12px_32px_rgba(15,23,42,0.06)] p-4 sm:p-5 space-y-3.5 min-w-0"
           >
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="font-serif font-bold text-2xl text-slate-900 dark:text-white">
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <h2 className="font-serif font-bold text-xl sm:text-[22px] text-slate-900 dark:text-white leading-tight">
                   Receive Files
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Scan QR code, enter 6-digit code, or paste a transfer link
+                <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Scan QR, enter 6-digit code, or paste link
                 </p>
               </div>
               {!receiverSession && (
                 <button
                   type="button"
                   onClick={() => setScannerOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 dark:border-orange-800/60 px-3.5 py-1.5 text-xs font-semibold text-[#F4511E] hover:bg-orange-100/80 transition-colors"
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 dark:border-orange-800/60 px-3 py-1 text-[11.5px] font-semibold text-[#F4511E] hover:bg-orange-100/80 transition-colors"
                 >
                   <Camera className="w-3.5 h-3.5" />
                   <span>Scan QR</span>
@@ -1254,12 +1260,12 @@ export default function QuickDropPage() {
                 e.preventDefault();
                 handleConnect();
               }}
-              className="space-y-3"
+              className="space-y-2.5"
             >
               <div>
                 <label
                   htmlFor="quickdrop-code-input"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                  className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1"
                 >
                   6-Digit Code or Transfer Link
                 </label>
@@ -1272,14 +1278,14 @@ export default function QuickDropPage() {
                     if (receiveError) setReceiveError('');
                   }}
                   placeholder="e.g. 482 731 or https://..."
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-4 py-3 text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[#F4511E]"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3.5 py-2.5 text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[#F4511E]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={receiveLoading || !receiveInput.trim()}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-black dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 disabled:opacity-50 text-white text-sm font-semibold px-5 py-3 shadow-sm transition-all"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-black dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 disabled:opacity-50 text-white text-sm font-semibold px-5 py-2.5 shadow-sm transition-all"
               >
                 {receiveLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1301,10 +1307,10 @@ export default function QuickDropPage() {
             )}
 
             {receiverSession && (
-              <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                    <CheckCircle2 className="w-4 h-4" />
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>
                       Connected to {receiverSession.senderDevice?.label || 'Sender'} ({formatCodeDisplay(receiverSession.code)})
                     </span>
@@ -1313,17 +1319,17 @@ export default function QuickDropPage() {
                     <button
                       type="button"
                       onClick={handleReceiverDone}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-slate-300 px-2.5 py-1.5 text-[11.5px] font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition-colors"
                     >
-                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <ArrowLeft className="w-3 h-3" />
                       <span>Back</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDisconnectOpen(true)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50/70 dark:bg-red-950/20 hover:bg-red-50 px-2.5 py-1.5 text-[11.5px] font-semibold text-red-600 dark:text-red-400 transition-colors"
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50/70 dark:bg-red-950/20 hover:bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600 dark:text-red-400 transition-colors"
                     >
-                      <LogOut className="w-3.5 h-3.5" />
+                      <LogOut className="w-3 h-3" />
                       <span>Disconnect</span>
                     </button>
                   </div>
@@ -1331,24 +1337,24 @@ export default function QuickDropPage() {
 
                 {receiverSession.status === 'connected' &&
                   (receiverSession.proposedFiles?.length || 0) === 0 && (
-                    <div className="rounded-2xl bg-slate-50/80 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4 text-center space-y-1">
+                    <div className="rounded-2xl bg-slate-50/80 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3.5 text-center space-y-0.5">
                       <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
                         Ready to Receive Files
                       </p>
-                      <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         Waiting for {receiverSession.senderDevice?.label || 'the sender'} to send a new transfer request.
                       </p>
                     </div>
                   )}
 
-                {/* Incoming Transfer Request Modal/Card */}
+                {/* Incoming Transfer Request Card */}
                 {(receiverSession.status === 'request_pending' ||
                   (receiverSession.status === 'connected' &&
                     (receiverSession.proposedFiles?.length || 0) > 0)) && (
-                  <div className="rounded-2xl bg-gradient-to-br from-orange-50/90 to-purple-50/60 dark:from-slate-950 dark:to-slate-900 border border-orange-200 dark:border-orange-800/70 p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
+                  <div className="rounded-2xl bg-gradient-to-br from-orange-50/90 to-purple-50/60 dark:from-slate-950 dark:to-slate-900 border border-orange-200 dark:border-orange-800/70 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-xs font-bold text-slate-900 dark:text-white">
-                        Incoming Transfer Request from {receiverSession.senderDevice?.label || 'Sender'}
+                        Incoming Request from {receiverSession.senderDevice?.label || 'Sender'}
                       </p>
                       <span className="text-[11px] font-semibold text-[#F4511E]">
                         {receiverSession.proposedFiles?.length || 0}{' '}
@@ -1359,11 +1365,11 @@ export default function QuickDropPage() {
                       </span>
                     </div>
 
-                    <ul className="space-y-1.5 max-h-40 overflow-y-auto">
+                    <ul className="space-y-1 max-h-36 overflow-y-auto pr-1">
                       {(receiverSession.proposedFiles || []).map((pf, idx) => (
                         <li
                           key={pf.fileId || `${pf.name}-${idx}`}
-                          className="flex items-center justify-between gap-2 rounded-lg bg-white/80 dark:bg-slate-900/80 px-3 py-1.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-lg bg-white/80 dark:bg-slate-900/80 px-2.5 py-1.5 text-xs min-w-0"
                         >
                           <span className="truncate font-medium text-slate-700 dark:text-slate-200">
                             {pf.name}
@@ -1373,12 +1379,12 @@ export default function QuickDropPage() {
                       ))}
                     </ul>
 
-                    <div className="flex gap-2.5">
+                    <div className="flex gap-2">
                       <button
                         type="button"
                         disabled={receiveLoading}
                         onClick={() => handleReceiverDecision('accept')}
-                        className="flex-1 rounded-xl bg-gradient-to-b from-[#FF6D00] to-[#F4511E] text-white text-xs font-semibold px-4 py-2.5 shadow-sm"
+                        className="flex-1 rounded-xl bg-gradient-to-b from-[#FF6D00] to-[#F4511E] text-white text-xs font-semibold px-4 py-2 shadow-sm"
                       >
                         Accept
                       </button>
@@ -1386,7 +1392,7 @@ export default function QuickDropPage() {
                         type="button"
                         disabled={receiveLoading}
                         onClick={() => handleReceiverDecision('decline')}
-                        className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold px-4 py-2.5"
+                        className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold px-4 py-2"
                       >
                         Decline
                       </button>
@@ -1436,15 +1442,15 @@ export default function QuickDropPage() {
                 )}
 
                 {(receiverSession.files || []).length > 0 && (
-                <ul className="space-y-2">
+                <ul className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
                   {(receiverSession.files || []).map((file) => {
                     const Icon = getFileIcon(file.name, file.mimeType);
                     return (
                       <li
                         key={file.fileId}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3.5 py-2.5"
+                        className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3 py-2 min-w-0"
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center gap-2.5 min-w-0">
                           <Icon className="w-4 h-4 text-[#F4511E] shrink-0" />
                           <div className="min-w-0">
                             <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
@@ -1462,7 +1468,7 @@ export default function QuickDropPage() {
                             file.fileId,
                             receiverSession.downloadToken
                           )}
-                          className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#F4511E] px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                          className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#F4511E] px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
                         >
                           <Download className="w-3.5 h-3.5 text-[#F4511E]" />
                           <span>Download</span>
