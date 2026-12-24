@@ -28,6 +28,7 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 const TermsPage = lazy(() => import('./pages/TermsPage'));
+const QuickDropPage = lazy(() => import('./pages/QuickDropPage'));
 
 function RouteFallback() {
   return (
@@ -108,6 +109,7 @@ export default function App() {
                 <Route path="/compress" element={<CompressPage />} />
                 <Route path="/convert" element={<ConvertPage />} />
                 <Route path="/tools" element={<ToolsPage />} />
+                <Route path="/quickdrop" element={<QuickDropPage />} />
                 <Route path="/privacy" element={<PrivacyPage />} />
                 <Route path="/terms" element={<TermsPage />} />
 
