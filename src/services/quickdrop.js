@@ -125,16 +125,24 @@ export async function respondToQuickDropRequest(sessionId, token, decision) {
   return data;
 }
 
-export function uploadQuickDropFiles({ sessionId, senderToken, files, onProgress, signal }) {
+function uploadSingleQuickDropFile({
+  sessionId,
+  senderToken,
+  file,
+  fileIndex,
+  totalFiles,
+  onFileProgress,
+  signal,
+}) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/upload`);
     xhr.setRequestHeader('x-sender-token', senderToken);
+    xhr.setRequestHeader('x-upload-index', String(fileIndex));
+    xhr.setRequestHeader('x-upload-total', String(totalFiles));
 
     const formData = new FormData();
-    files.forEach((file) => {
-      formData.append('files', file, file.name || 'file');
-    });
+    formData.append('files', file, file.name || 'file');
 
     const onAbort = () => {
       try {
@@ -154,9 +162,9 @@ export function uploadQuickDropFiles({ sessionId, senderToken, files, onProgress
     }
 
     xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && typeof onProgress === 'function') {
+      if (event.lengthComputable && typeof onFileProgress === 'function') {
         const pct = Math.min(99, Math.round((event.loaded / event.total) * 100));
-        onProgress(pct);
+        onFileProgress(pct);
       }
     };
 
@@ -169,20 +177,112 @@ export function uploadQuickDropFiles({ sessionId, senderToken, files, onProgress
         data = {};
       }
       if (xhr.status >= 200 && xhr.status < 300) {
-        if (typeof onProgress === 'function') onProgress(100);
+        if (typeof onFileProgress === 'function') onFileProgress(100);
         resolve(data);
+      } else if (xhr.status === 413) {
+        reject(new Error(`"${file.name || 'File'}" exceeds the 4.5 MB serverless request limit.`));
       } else {
-        reject(new Error(data.error || `Upload failed (${xhr.status})`));
+        reject(new Error(data.error || `Upload failed for "${file.name || 'file'}" (${xhr.status})`));
       }
     };
 
     xhr.onerror = () => {
       if (signal) signal.removeEventListener('abort', onAbort);
-      reject(new Error('Network error while uploading files. Ensure the backend server is running.'));
+      reject(
+        new Error(
+          `Network error while uploading "${file.name || 'file'}". Check your connection and retry.`
+        )
+      );
     };
 
     xhr.send(formData);
   });
+}
+
+export async function uploadQuickDropFiles({
+  sessionId,
+  senderToken,
+  files,
+  startIndex = 0,
+  onProgress,
+  onFileProgress,
+  signal,
+}) {
+  const list = Array.isArray(files) ? files : [];
+  if (list.length === 0) {
+    throw new Error('No files selected to upload.');
+  }
+
+  const totalBytes = list.reduce((sum, f) => sum + Math.max(1, f.size || 0), 0);
+  let completedBytes = 0;
+  for (let i = 0; i < startIndex && i < list.length; i += 1) {
+    completedBytes += Math.max(1, list[i].size || 0);
+  }
+
+  let lastResult = null;
+  for (let i = startIndex; i < list.length; i += 1) {
+    if (signal?.aborted) {
+      throw new DOMException('Upload cancelled by user.', 'AbortError');
+    }
+
+    const file = list[i];
+    const fileSize = Math.max(1, file.size || 0);
+    onFileProgress?.({
+      index: i,
+      total: list.length,
+      progress: 0,
+      status: 'uploading',
+    });
+
+    try {
+      lastResult = await uploadSingleQuickDropFile({
+        sessionId,
+        senderToken,
+        file,
+        fileIndex: i,
+        totalFiles: list.length,
+        signal,
+        onFileProgress: (filePct) => {
+          onFileProgress?.({
+            index: i,
+            total: list.length,
+            progress: filePct,
+            status: filePct >= 100 ? 'uploaded' : 'uploading',
+          });
+          if (typeof onProgress === 'function') {
+            const loadedBytes = completedBytes + (filePct / 100) * fileSize;
+            const isFinalComplete = i + 1 === list.length && filePct >= 100;
+            const overallPct = isFinalComplete
+              ? 100
+              : Math.min(99, Math.round((loadedBytes / totalBytes) * 100));
+            onProgress(overallPct);
+          }
+        },
+      });
+      completedBytes += fileSize;
+      onFileProgress?.({
+        index: i,
+        total: list.length,
+        progress: 100,
+        status: 'uploaded',
+      });
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        onFileProgress?.({
+          index: i,
+          total: list.length,
+          progress: 0,
+          status: 'failed',
+          error: err?.message || 'Upload failed',
+        });
+        err.failedIndex = i;
+      }
+      throw err;
+    }
+  }
+
+  if (typeof onProgress === 'function') onProgress(100);
+  return lastResult;
 }
 
 export function createQuickDropSession({ files, oneTime = false, onProgress, signal }) {
@@ -247,21 +347,56 @@ export function createQuickDropSession({ files, oneTime = false, onProgress, sig
 }
 
 export async function resolveQuickDropSession({ code, sessionId, token }) {
-  const res = await fetch('/api/quickdrop/resolve', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      code,
-      sessionId,
-      token,
-      receiverDevice: detectDeviceInfo(),
-    }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || `Unable to connect (${res.status})`);
+  const endpoint = '/api/quickdrop/resolve';
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        code,
+        sessionId,
+        token,
+        receiverDevice: detectDeviceInfo(),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (import.meta.env.DEV) {
+        console.warn('[QuickDrop] resolve failed:', {
+          endpoint,
+          status: res.status,
+          error: data.error || res.statusText,
+        });
+      }
+      if (res.status === 503) {
+        throw new Error(
+          data.error ||
+            'QuickDrop cross-device storage is unavailable on this serverless deployment.'
+        );
+      }
+      if (res.status === 429) {
+        throw new Error(data.error || 'Too many pairing attempts. Please wait and try again.');
+      }
+      if (res.status === 410) {
+        throw new Error(data.error || 'This QuickDrop session has expired or was cancelled.');
+      }
+      if (res.status === 404) {
+        throw new Error(data.error || 'Session not found. Check the 6-digit code or link.');
+      }
+      throw new Error(data.error || `Unable to connect (${res.status})`);
+    }
+    return data;
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Connection timed out while contacting QuickDrop server.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timerId);
   }
-  return data;
 }
 
 export async function sendQuickDropHeartbeat(sessionId, token) {

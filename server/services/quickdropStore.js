@@ -111,10 +111,17 @@ export async function saveQuickDropSessionRecord(session) {
   return session;
 }
 
-export async function saveQuickDropUploadedFiles(session, uploadedFiles, sanitizeFileName) {
+export async function saveQuickDropUploadedFiles(
+  session,
+  uploadedFiles,
+  sanitizeFileName,
+  { append = false } = {}
+) {
   const fileRecords = [];
   if (isMongoSharedStore()) {
-    await MongoQuickDropFile.deleteMany({ sessionId: session.sessionId });
+    if (!append) {
+      await MongoQuickDropFile.deleteMany({ sessionId: session.sessionId });
+    }
     for (const f of uploadedFiles) {
       const fileId = f.filename
         ? f.filename.split('__')[0]

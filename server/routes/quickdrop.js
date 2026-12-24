@@ -226,14 +226,44 @@ async function verifyUploadPreconditions(req, res, next) {
   if (session.status === 'cancelled' || session.status === 'declined') {
     return res.status(409).json({ error: `Cannot send: session was ${session.status}.` });
   }
-  if (session.status !== 'accepted') {
+
+  const rawIndex = req.headers['x-upload-index'] ?? req.query.fileIndex;
+  const rawTotal = req.headers['x-upload-total'] ?? req.query.totalFiles;
+  const hasSequence = rawIndex !== undefined && rawIndex !== '';
+  const fileIndex = hasSequence ? Number.parseInt(String(rawIndex), 10) : 0;
+  const totalFiles =
+    rawTotal !== undefined && rawTotal !== '' ? Number.parseInt(String(rawTotal), 10) : 1;
+
+  if (
+    !Number.isInteger(fileIndex) ||
+    fileIndex < 0 ||
+    fileIndex >= MAX_FILES ||
+    !Number.isInteger(totalFiles) ||
+    totalFiles < 1 ||
+    totalFiles > MAX_FILES ||
+    fileIndex >= totalFiles
+  ) {
+    return res.status(400).json({ error: 'Invalid upload sequence metadata.' });
+  }
+
+  if (fileIndex === 0) {
+    if (session.status !== 'accepted' && session.status !== 'sending') {
+      return res.status(409).json({
+        error: 'Receiver must accept the transfer request before sending files.',
+      });
+    }
+  } else if (session.status !== 'sending' && session.status !== 'accepted') {
     return res.status(409).json({
       error: 'Receiver must accept the transfer request before sending files.',
     });
+  } else if ((session.files?.length || 0) >= MAX_FILES) {
+    return res.status(400).json({ error: `Maximum of ${MAX_FILES} files per session reached.` });
   }
+
   session.status = 'sending';
   await saveQuickDropSessionRecord(session);
   req.qdSession = session;
+  req.qdUploadMeta = { fileIndex, totalFiles, isSequential: hasSequence };
   return next();
 }
 
@@ -432,20 +462,41 @@ router.post(
   upload.array('files', MAX_FILES),
   async (req, res) => {
     const session = req.qdSession;
+    const { fileIndex, totalFiles } = req.qdUploadMeta || { fileIndex: 0, totalFiles: 1 };
     const uploadedFiles = req.files || [];
     if (uploadedFiles.length === 0) {
-      session.status = 'accepted';
-      await saveQuickDropSessionRecord(session);
+      if (fileIndex === 0) {
+        session.status = 'accepted';
+        await saveQuickDropSessionRecord(session);
+      }
       return res.status(400).json({ error: 'No files were uploaded.' });
     }
 
-    session.files = await saveQuickDropUploadedFiles(session, uploadedFiles, sanitizeFileName);
-    session.status = 'transfer_completed';
+    const append = fileIndex > 0;
+    if (!append && (session.files?.length || 0) > 0) {
+      await deleteQuickDropSessionFiles(session);
+      session.files = [];
+    }
+
+    const existingCount = append ? session.files?.length || 0 : 0;
+    if (existingCount + uploadedFiles.length > MAX_FILES) {
+      return res.status(400).json({ error: `Maximum of ${MAX_FILES} files per session allowed.` });
+    }
+
+    const savedRecords = await saveQuickDropUploadedFiles(session, uploadedFiles, sanitizeFileName, {
+      append,
+    });
+    session.files = append ? [...(session.files || []), ...savedRecords] : savedRecords;
+
+    const isFinal = fileIndex + 1 >= totalFiles;
+    session.status = isFinal ? 'transfer_completed' : 'sending';
     await saveQuickDropSessionRecord(session);
 
     return res.status(200).json({
       sessionId: session.sessionId,
       status: session.status,
+      fileIndex,
+      totalFiles,
       files: session.files.map(({ fileId, name, size, mimeType, downloaded }) => ({
         fileId,
         name,

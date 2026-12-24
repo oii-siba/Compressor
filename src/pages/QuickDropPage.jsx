@@ -145,6 +145,8 @@ export default function QuickDropPage() {
   const [oneTime, setOneTime] = useState(false);
   const [sendStatus, setSendStatus] = useState('idle');
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [fileUploadStates, setFileUploadStates] = useState([]);
+  const [failedUploadIndex, setFailedUploadIndex] = useState(null);
   const [sendError, setSendError] = useState('');
   const [senderSession, setSenderSession] = useState(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -287,7 +289,9 @@ export default function QuickDropPage() {
     const pollId = setInterval(async () => {
       try {
         const st = await getQuickDropStatus(senderSession.sessionId, senderSession.senderToken);
-        setSendStatus(st.status);
+        setSendStatus((prevStatus) =>
+          prevStatus === 'failed' && st.status === 'sending' ? 'failed' : st.status
+        );
         setSenderSession((prev) =>
           prev
             ? {
@@ -355,14 +359,36 @@ export default function QuickDropPage() {
     };
   }, [receiverSession?.sessionId, receiverSession?.downloadToken]);
 
+  const maxFileSizeBytes = capabilities?.maxFileSizeBytes || 4 * 1024 * 1024;
+
   const addFiles = (fileList) => {
     const incoming = Array.from(fileList || []);
     if (incoming.length === 0) return;
     setSendError('');
+    const oversized = [];
+    const valid = [];
+    for (const f of incoming) {
+      if ((f.size || 0) > maxFileSizeBytes) {
+        oversized.push(f.name || 'file');
+      } else {
+        valid.push(f);
+      }
+    }
+    if (oversized.length > 0) {
+      const limitLabel = formatBytes(maxFileSizeBytes);
+      const preview = oversized.slice(0, 2).join(', ');
+      const extra = oversized.length > 2 ? ` (+${oversized.length - 2} more)` : '';
+      setSendError(
+        `${preview}${extra} exceeded the ${limitLabel} per-file limit and ${
+          oversized.length === 1 ? 'was' : 'were'
+        } skipped.`
+      );
+    }
+    if (valid.length === 0) return;
     setSelectedFiles((prev) => {
       const existingKeys = new Set(prev.map((f) => `${f.name}:${f.size}`));
       const next = [...prev];
-      for (const f of incoming) {
+      for (const f of valid) {
         const key = `${f.name}:${f.size}`;
         if (!existingKeys.has(key) && next.length < 10) {
           existingKeys.add(key);
@@ -408,12 +434,26 @@ export default function QuickDropPage() {
     }
   };
 
-  const handleConfirmSend = async () => {
+  const runSequentialUpload = async (startIndex = 0) => {
     if (!senderSession?.sessionId || !senderSession?.senderToken || selectedFiles.length === 0) return;
-    if (sendStatus !== 'accepted') return;
 
     setSendError('');
-    setUploadProgress(0);
+    setFailedUploadIndex(null);
+    if (startIndex === 0) {
+      setUploadProgress(0);
+    }
+    setFileUploadStates((prev) =>
+      selectedFiles.map((f, idx) =>
+        idx < startIndex && prev[idx]?.status === 'uploaded'
+          ? prev[idx]
+          : {
+              name: f.name,
+              size: f.size,
+              progress: 0,
+              status: idx === startIndex ? 'uploading' : 'pending',
+            }
+      )
+    );
     setSendStatus('sending');
 
     const controller = new AbortController();
@@ -424,32 +464,51 @@ export default function QuickDropPage() {
         sessionId: senderSession.sessionId,
         senderToken: senderSession.senderToken,
         files: selectedFiles,
+        startIndex,
         signal: controller.signal,
         onProgress: (pct) => {
           setUploadProgress(pct);
+        },
+        onFileProgress: ({ index, progress, status, error }) => {
+          setFileUploadStates((prev) =>
+            prev.map((item, idx) =>
+              idx === index ? { ...item, progress, status, error: error || '' } : item
+            )
+          );
         },
       });
       setSenderSession((prev) =>
         prev
           ? {
               ...prev,
-              status: uploaded.status || 'transfer_completed',
-              files: uploaded.files || [],
+              status: uploaded?.status || 'transfer_completed',
+              files: uploaded?.files || [],
             }
           : prev
       );
-      setSendStatus(uploaded.status || 'transfer_completed');
+      setSendStatus(uploaded?.status || 'transfer_completed');
     } catch (err) {
       if (err?.name === 'AbortError') {
         setSendStatus('cancelled');
         setSendError('Transfer was cancelled.');
       } else {
+        setFailedUploadIndex(Number.isInteger(err?.failedIndex) ? err.failedIndex : startIndex);
         setSendStatus('failed');
         setSendError(err?.message || 'Failed to transfer files.');
       }
     } finally {
       uploadAbortRef.current = null;
     }
+  };
+
+  const handleConfirmSend = async () => {
+    if (sendStatus !== 'accepted') return;
+    await runSequentialUpload(0);
+  };
+
+  const handleRetryUpload = async () => {
+    if (sendStatus !== 'failed') return;
+    await runSequentialUpload(Number.isInteger(failedUploadIndex) ? failedUploadIndex : 0);
   };
 
   const handleReceiverDecision = async (decision) => {
@@ -519,7 +578,6 @@ export default function QuickDropPage() {
   const handleCancelUploadOrSession = async () => {
     if (uploadAbortRef.current) {
       uploadAbortRef.current.abort();
-      return;
     }
     if (senderSession?.sessionId && senderSession?.senderToken) {
       try {
@@ -532,9 +590,23 @@ export default function QuickDropPage() {
   };
 
   const handleResetSender = () => {
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+    }
+    if (
+      senderSession?.sessionId &&
+      senderSession?.senderToken &&
+      ['waiting', 'connected', 'request_pending', 'accepted', 'sending', 'failed'].includes(
+        sendStatus
+      )
+    ) {
+      cancelQuickDropSession(senderSession.sessionId, senderSession.senderToken).catch(() => {});
+    }
     setSenderSession(null);
     setSelectedFiles([]);
     setUploadProgress(0);
+    setFileUploadStates([]);
+    setFailedUploadIndex(null);
     setSendStatus('idle');
     setSendError('');
     setQrDataUrl('');
@@ -705,7 +777,7 @@ export default function QuickDropPage() {
                   Send Files
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Up to 10 files • Max {capabilities?.maxFileSizeBytes ? formatBytes(capabilities.maxFileSizeBytes) : '25 MB'} per file
+                  Up to 10 files • Max {formatBytes(maxFileSizeBytes)} per file (uploaded one by one)
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -789,7 +861,7 @@ export default function QuickDropPage() {
                     Drag &amp; drop files here, or tap to select
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Images, PDFs, videos, archives, and documents supported
+                    Images, PDFs, videos, archives, and documents • Max {formatBytes(maxFileSizeBytes)} per file
                   </p>
                 </div>
 
@@ -919,9 +991,12 @@ export default function QuickDropPage() {
                 )}
 
                 {sendStatus === 'sending' && (
-                  <div className="space-y-2 rounded-2xl bg-orange-50/70 dark:bg-orange-950/20 border border-orange-200/70 dark:border-orange-900/50 p-4 text-left">
+                  <div className="space-y-3 rounded-2xl bg-orange-50/70 dark:bg-orange-950/20 border border-orange-200/70 dark:border-orange-900/50 p-4 text-left">
                     <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200">
-                      <span>Sending files to {senderSession.receiver?.label || 'receiver'}...</span>
+                      <span>
+                        Sending {fileUploadStates.filter((f) => f.status === 'uploaded').length + 1} of{' '}
+                        {selectedFiles.length} to {senderSession.receiver?.label || 'receiver'}...
+                      </span>
                       <span className="tabular-nums text-[#F4511E]">{uploadProgress}%</span>
                     </div>
                     <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
@@ -930,6 +1005,92 @@ export default function QuickDropPage() {
                         style={{ width: `${uploadProgress}%` }}
                       />
                     </div>
+                    {fileUploadStates.length > 0 && (
+                      <ul className="space-y-1.5 pt-1">
+                        {fileUploadStates.map((item, idx) => (
+                          <li key={`${item.name}-${idx}`} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                                {item.name}
+                              </span>
+                              <span
+                                className={`shrink-0 font-semibold tabular-nums ${
+                                  item.status === 'uploaded'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : item.status === 'uploading'
+                                      ? 'text-[#F4511E]'
+                                      : 'text-slate-400'
+                                }`}
+                              >
+                                {item.status === 'uploaded'
+                                  ? 'Sent'
+                                  : item.status === 'uploading'
+                                    ? `${item.progress}%`
+                                    : 'Waiting'}
+                              </span>
+                            </div>
+                            <div className="h-1 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-150 ${
+                                  item.status === 'uploaded'
+                                    ? 'bg-emerald-500'
+                                    : 'bg-gradient-to-r from-[#FF6D00] to-[#F4511E]'
+                                }`}
+                                style={{ width: `${item.status === 'uploaded' ? 100 : item.progress}%` }}
+                              />
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                {sendStatus === 'failed' && sendError && (
+                  <div
+                    role="alert"
+                    className="rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 p-4 space-y-3 text-left"
+                  >
+                    <p className="text-xs font-semibold text-red-700 dark:text-red-300">
+                      {sendError}
+                    </p>
+                    {fileUploadStates.length > 0 && (
+                      <ul className="space-y-1 text-[11px]">
+                        {fileUploadStates.map((item, idx) => (
+                          <li key={`${item.name}-${idx}`} className="flex items-center justify-between gap-2">
+                            <span className="truncate text-slate-700 dark:text-slate-200">{item.name}</span>
+                            <span
+                              className={
+                                item.status === 'uploaded'
+                                  ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                                  : item.status === 'failed'
+                                    ? 'font-semibold text-red-600 dark:text-red-400'
+                                    : 'text-slate-400'
+                              }
+                            >
+                              {item.status === 'uploaded'
+                                ? 'Sent'
+                                : item.status === 'failed'
+                                  ? 'Failed'
+                                  : 'Pending'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleRetryUpload}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#FF6D00] to-[#F4511E] hover:brightness-105 text-white text-xs font-semibold px-4 py-2.5 shadow-xs transition-all"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>
+                        Retry{' '}
+                        {Number.isInteger(failedUploadIndex) && failedUploadIndex > 0
+                          ? `from File ${failedUploadIndex + 1}`
+                          : 'Upload'}
+                      </span>
+                    </button>
                   </div>
                 )}
 
