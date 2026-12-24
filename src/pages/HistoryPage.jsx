@@ -25,6 +25,30 @@ import { formatBytes } from '../utils/compressFile';
 
 const PAGE_SIZE = 10;
 
+function getNormalizedOpCategory(item) {
+  const raw = String(item?.operationType || item?.operation || item?.type || '')
+    .trim()
+    .toLowerCase();
+  if (raw === 'convert' || raw === 'conversion' || raw.includes('convert')) {
+    return 'convert';
+  }
+  if (
+    raw === 'compress' ||
+    raw === 'compression' ||
+    raw === 'zip' ||
+    raw.includes('compress') ||
+    raw.includes('archive')
+  ) {
+    return 'compress';
+  }
+  const inFmt = String(item?.inputFormat || '').trim().toUpperCase();
+  const outFmt = String(item?.outputFormat || '').trim().toUpperCase();
+  if (inFmt && outFmt && inFmt !== outFmt && outFmt !== 'ZIP') {
+    return 'convert';
+  }
+  return 'compress';
+}
+
 export default function HistoryPage() {
   const { user, loading: authLoading } = useAuth();
   const initialCached = useMemo(() => getCachedOperations(user?.uid), [user?.uid]);
@@ -77,8 +101,10 @@ export default function HistoryPage() {
     const q = searchQuery.trim().toLowerCase();
     const filtered = items.filter((item) => {
       const matchesSearch = !q || (item.fileName || '').toLowerCase().includes(q);
-      const matchesOp = opFilter === 'all' || item.operationType === opFilter;
-      const matchesFormat = formatFilter === 'all' || item.outputFormat === formatFilter;
+      const matchesOp = opFilter === 'all' || getNormalizedOpCategory(item) === opFilter;
+      const matchesFormat =
+        formatFilter === 'all' ||
+        String(item.outputFormat || '').toUpperCase() === String(formatFilter).toUpperCase();
       return matchesSearch && matchesOp && matchesFormat;
     });
 
@@ -278,12 +304,12 @@ export default function HistoryPage() {
                       <div className="flex items-center gap-2">
                         <span
                           className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                            item.operationType === 'compress'
+                            getNormalizedOpCategory(item) === 'compress'
                               ? 'bg-orange-100 text-[#f24e1e]'
                               : 'bg-blue-100 text-blue-700'
                           }`}
                         >
-                          {item.operationType}
+                          {item.operationType || item.operation || getNormalizedOpCategory(item)}
                         </span>
                         <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
                           {item.fileName}
