@@ -953,23 +953,14 @@ export default function QuickDropPage() {
           </h2>
           <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
             {QUICKDROP_FAQS.map((item, idx) => {
-              const isPinnedFirst = idx === 0;
-              const isOpen = isPinnedFirst || openFaq === idx;
+              const isOpen = openFaq === idx;
               return (
                 <div key={item.q}>
                   <button
                     type="button"
                     aria-expanded={isOpen}
-                    onClick={() => {
-                      if (!isPinnedFirst) {
-                        setOpenFaq(isOpen ? -1 : idx);
-                      }
-                    }}
-                    className={`w-full flex items-center justify-between gap-4 px-5 py-4 text-left transition-colors ${
-                      isPinnedFirst
-                        ? 'cursor-default'
-                        : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
-                    }`}
+                    onClick={() => setOpenFaq(isOpen ? -1 : idx)}
+                    className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
                   >
                     <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">
                       {item.q}
