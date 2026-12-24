@@ -354,6 +354,7 @@ export function AuthProvider({ children }) {
         photoURL: cred.user.photoURL,
         raw: cred.user,
       });
+      setPersistence(auth, browserLocalPersistence).catch(() => {});
       setLoading(false);
       // Sync Firestore profile in background so slow/blocked Firestore never stalls login redirect
       ensureUserDocument(cred.user).catch(() => {});
@@ -566,6 +567,7 @@ export function AuthProvider({ children }) {
     setAuthRedirectError(null);
     if (isFirebaseConfigured && auth) {
       await signOut(auth);
+      setPersistence(auth, browserLocalPersistence).catch(() => {});
     }
   };
 
