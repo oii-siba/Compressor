@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   CloudUpload,
   FilePlus2,
@@ -16,8 +17,10 @@ import {
   FileArchive,
   Square,
   RotateCcw,
+  Send,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { setPendingQuickDropFiles } from '../services/quickdrop';
 import { auth } from '../config/firebase';
 import { useSettings } from '../context/SettingsContext';
 import DownloadAuthModal, { useDownloadGate } from './DownloadAuthModal';
@@ -47,6 +50,7 @@ export default function UploadSection({
 }) {
   const { user } = useAuth();
   const { settings, setSettings } = useSettings();
+  const navigate = useNavigate();
   const maxBatchFiles = 50;
   const maxAllowedMb = settings.maxFileSizeMb || 100;
   const [errorMsg, setErrorMsg] = useState('');
@@ -1116,16 +1120,34 @@ export default function UploadSection({
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Processed locally in browser</span>
                 </div>
-                {zipAllUrl && (
-                  <button
-                    type="button"
-                    onClick={() => requestDownload(zipAllUrl.downloadUrl, zipAllUrl.name)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-white dark:text-slate-900 text-white text-[11.5px] font-semibold px-3 py-1.5 cursor-pointer"
-                  >
-                    <FileArchive className="w-3.5 h-3.5" />
-                    <span>Download All (ZIP)</span>
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {results.some((r) => !r.error && r.blob) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const readyFiles = results
+                          .filter((r) => !r.error && r.blob)
+                          .map((r) => new File([r.blob], r.processedName || 'file', { type: r.blob.type || 'application/octet-stream' }));
+                        setPendingQuickDropFiles(readyFiles);
+                        navigate('/quickdrop');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 dark:border-orange-800/60 bg-orange-50 dark:bg-orange-950/30 text-[#F4511E] text-[11.5px] font-semibold px-3 py-1.5 hover:bg-orange-100/80 transition-colors cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Send with QuickDrop</span>
+                    </button>
+                  )}
+                  {zipAllUrl && (
+                    <button
+                      type="button"
+                      onClick={() => requestDownload(zipAllUrl.downloadUrl, zipAllUrl.name)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-white dark:text-slate-900 text-white text-[11.5px] font-semibold px-3 py-1.5 cursor-pointer"
+                    >
+                      <FileArchive className="w-3.5 h-3.5" />
+                      <span>Download All (ZIP)</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <ul className="space-y-2">
