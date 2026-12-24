@@ -142,7 +142,26 @@ export default function QuickDropPage() {
   const [receiveError, setReceiveError] = useState('');
   const [receiverSession, setReceiverSession] = useState(null);
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [openFaq, setOpenFaq] = useState(0);
+  const [openFaq, setOpenFaq] = useState(() => {
+    try {
+      const saved = localStorage.getItem('quickdrop_faq_open_index_v1');
+      if (saved === null) return 0;
+      const parsed = Number(saved);
+      return Number.isInteger(parsed) && parsed >= -1 && parsed < QUICKDROP_FAQS.length
+        ? parsed
+        : 0;
+    } catch {
+      return 0;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('quickdrop_faq_open_index_v1', String(openFaq));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [openFaq]);
 
   const totalSelectedSize = useMemo(
     () => selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0),
