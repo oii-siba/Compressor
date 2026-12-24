@@ -28,8 +28,157 @@
         rel="stylesheet"
       />
     </noscript>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('compressor_settings_v1');
+          if (raw && JSON.parse(raw).theme === 'dark') {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      #app-initial-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background-color: #fffaf7;
+        background-image:
+          radial-gradient(circle at 22% 22%, rgba(255, 138, 76, 0.22) 0%, rgba(255, 138, 76, 0) 46%),
+          radial-gradient(circle at 80% 78%, rgba(168, 85, 247, 0.14) 0%, rgba(168, 85, 247, 0) 48%),
+          linear-gradient(145deg, #fffaf7 0%, #ffffff 55%, #fdf6ff 100%);
+        color: #1e1a17;
+        font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+        transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), visibility 240ms ease;
+      }
+      html.dark #app-initial-loader {
+        background-color: #090b10;
+        background-image:
+          radial-gradient(circle at 22% 22%, rgba(244, 81, 30, 0.2) 0%, rgba(244, 81, 30, 0) 48%),
+          radial-gradient(circle at 80% 78%, rgba(147, 51, 234, 0.18) 0%, rgba(147, 51, 234, 0) 50%),
+          linear-gradient(145deg, #090b10 0%, #0f1320 55%, #090b10 100%);
+        color: #f8fafc;
+      }
+      #app-initial-loader.is-ready {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .init-loader-inner {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+      }
+      .init-loader-glow {
+        position: absolute;
+        top: -18px;
+        width: 132px;
+        height: 132px;
+        border-radius: 9999px;
+        background: radial-gradient(circle, rgba(244, 81, 30, 0.22) 0%, rgba(147, 51, 234, 0.12) 55%, transparent 75%);
+        filter: blur(18px);
+        pointer-events: none;
+      }
+      .init-loader-logo {
+        position: relative;
+        width: 68px;
+        height: 68px;
+        animation: initLogoFloat 2.4s ease-in-out infinite;
+      }
+      .init-loader-title {
+        margin: 16px 0 0;
+        font-family: 'Fredoka', 'Plus Jakarta Sans', system-ui, sans-serif;
+        font-size: 26px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.1;
+      }
+      .init-loader-tagline {
+        margin: 6px 0 0;
+        font-size: 13px;
+        font-weight: 500;
+        letter-spacing: 0.02em;
+        color: #64748b;
+      }
+      html.dark .init-loader-tagline {
+        color: #94a3b8;
+      }
+      .init-loader-track {
+        margin-top: 22px;
+        width: 148px;
+        height: 3.5px;
+        border-radius: 9999px;
+        background: rgba(148, 163, 184, 0.22);
+        overflow: hidden;
+      }
+      .init-loader-bar {
+        width: 45%;
+        height: 100%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, #ff6d00 0%, #f4511e 55%, #9333ea 100%);
+        animation: initBarSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      @keyframes initLogoFloat {
+        0%, 100% { transform: translateY(0) scale(1); }
+        50% { transform: translateY(-4px) scale(1.03); }
+      }
+      @keyframes initBarSlide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(240%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #app-initial-loader { transition: none; }
+        .init-loader-logo, .init-loader-bar { animation: none; }
+        .init-loader-bar { width: 100%; transform: none; }
+      }
+    </style>
   </head>
   <body>
+    <div id="app-initial-loader" role="status" aria-label="Loading Compressor">
+      <div class="init-loader-inner">
+        <div class="init-loader-glow" aria-hidden="true"></div>
+        <svg class="init-loader-logo" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="init-comp-pink" x1="10" y1="10" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ff2e7e" />
+              <stop offset="100%" stop-color="#ff4d8d" />
+            </linearGradient>
+            <linearGradient id="init-comp-cyan" x1="50" y1="8" x2="92" y2="48" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#0ea5e9" />
+              <stop offset="100%" stop-color="#00d2ff" />
+            </linearGradient>
+            <linearGradient id="init-comp-purple" x1="52" y1="50" x2="90" y2="92" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#a855f7" />
+              <stop offset="100%" stop-color="#7c3aed" />
+            </linearGradient>
+            <linearGradient id="init-comp-orange" x1="10" y1="52" x2="50" y2="92" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffbe0b" />
+              <stop offset="100%" stop-color="#ff6b00" />
+            </linearGradient>
+          </defs>
+          <path d="M32 14C20.5 14 13 22.5 13 34C13 43.5 19.5 51 28.5 53.5C26 44 28.5 34.5 35.5 28.5C41 23.8 48.5 22 55 24C52.5 17.5 43.5 14 32 14Z" fill="url(#init-comp-pink)" />
+          <path d="M27 52C17.5 52 13 44 13 33.5C13 21.5 22 13 33.5 13C41.5 13 48.5 17.5 51.5 24" stroke="url(#init-comp-pink)" stroke-width="13" stroke-linecap="round" />
+          <path d="M47 26C47 17.5 55.5 13 66 13C78 13 87 22 87 33.5C87 41.5 82.5 48.5 76 51.5" stroke="url(#init-comp-cyan)" stroke-width="13" stroke-linecap="round" />
+          <path d="M74 47C82.5 47 87 55.5 87 66C87 78 78 87 66.5 87C58.5 87 51.5 82.5 48.5 76" stroke="url(#init-comp-purple)" stroke-width="13" stroke-linecap="round" />
+          <path d="M53 74C53 82.5 44.5 87 34 87C22 87 13 78 13 66.5C13 58.5 17.5 51.5 24 48.5" stroke="url(#init-comp-orange)" stroke-width="13" stroke-linecap="round" />
+          <path d="M50 28C53.5 38.5 61.5 46.5 72 50C61.5 53.5 53.5 61.5 50 72C46.5 61.5 38.5 53.5 28 50C38.5 46.5 46.5 38.5 50 28Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round" />
+          <path d="M50 32.5C52.8 41.2 58.8 47.2 67.5 50C58.8 52.8 52.8 58.8 50 67.5C47.2 58.8 41.2 52.8 32.5 50C41.2 47.2 47.2 41.2 50 32.5Z" fill="#2F343E" stroke="#2F343E" stroke-width="5" stroke-linejoin="round" />
+        </svg>
+        <p class="init-loader-title">Compressor</p>
+        <p class="init-loader-tagline">Compress. Convert. Share.</p>
+        <div class="init-loader-track" aria-hidden="true">
+          <div class="init-loader-bar"></div>
+        </div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

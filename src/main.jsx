@@ -8,3 +8,13 @@ createRoot(document.getElementById('root')).render(
     <App />
   </StrictMode>
 );
+
+const initialLoader = document.getElementById('app-initial-loader');
+if (initialLoader) {
+  requestAnimationFrame(() => {
+    initialLoader.classList.add('is-ready');
+    setTimeout(() => {
+      initialLoader.remove();
+    }, 260);
+  });
+}
