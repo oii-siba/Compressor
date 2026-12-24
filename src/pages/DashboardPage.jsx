@@ -45,39 +45,58 @@ export default function DashboardPage() {
   );
   const [resending, setResending] = useState(false);
   const notifRef = useRef(null);
+  const activeUidRef = useRef(user?.uid || null);
+
+  useEffect(() => {
+    const nextUid = user?.uid || null;
+    activeUidRef.current = nextUid;
+    const cached = getCachedOperations(nextUid);
+    setOperations(cached || []);
+    setLoading(Boolean(nextUid) && !cached);
+    setSyncing(false);
+    setError('');
+  }, [user?.uid]);
 
   const loadOperations = useCallback(async () => {
-    if (!user?.uid) return;
-    const hasCache = Boolean(getCachedOperations(user.uid));
+    const targetUid = user?.uid;
+    if (!targetUid) return;
+    const hasCache = Boolean(getCachedOperations(targetUid));
     if (!hasCache) setLoading(true);
     setSyncing(true);
     setError('');
     try {
-      const rows = await fetchUserOperations(user.uid);
+      const rows = await fetchUserOperations(targetUid);
+      if (activeUidRef.current !== targetUid) return;
       setOperations(rows);
     } catch (err) {
+      if (activeUidRef.current !== targetUid) return;
       if (!hasCache) {
         setError(err.message || 'Unable to load your processing history from Firestore.');
       }
     } finally {
-      setLoading(false);
-      setSyncing(false);
+      if (activeUidRef.current === targetUid) {
+        setLoading(false);
+        setSyncing(false);
+      }
     }
   }, [user?.uid]);
 
   useEffect(() => {
-    if (!user?.uid) return undefined;
-    const unsubscribe = subscribeUserOperations(user.uid, {
+    const targetUid = user?.uid;
+    if (!targetUid) return undefined;
+    const unsubscribe = subscribeUserOperations(targetUid, {
       onData: (rows) => {
+        if (activeUidRef.current !== targetUid) return;
         setOperations(rows);
         setLoading(false);
         setSyncing(false);
         setError('');
       },
       onError: (err) => {
+        if (activeUidRef.current !== targetUid) return;
         setLoading(false);
         setSyncing(false);
-        if (!getCachedOperations(user.uid)) {
+        if (!getCachedOperations(targetUid)) {
           setError(err?.message || 'Unable to load your processing history from Firestore.');
         }
       },

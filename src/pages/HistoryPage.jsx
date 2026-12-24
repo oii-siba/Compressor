@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Download,
@@ -67,24 +67,42 @@ export default function HistoryPage() {
   // Modals
   const [detailItem, setDetailItem] = useState(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const activeUidRef = useRef(user?.uid || null);
+
+  useEffect(() => {
+    const nextUid = user?.uid || null;
+    activeUidRef.current = nextUid;
+    const cached = getCachedOperations(nextUid);
+    setItems(cached || []);
+    setLoading(Boolean(nextUid) && !cached);
+    setError('');
+    setSuccessMsg('');
+    setDetailItem(null);
+    setConfirmClear(false);
+  }, [user?.uid]);
 
   const loadHistory = useCallback(async () => {
-    if (!user?.uid) {
+    const targetUid = user?.uid;
+    if (!targetUid) {
       setLoading(false);
       return;
     }
-    const hasCache = Boolean(getCachedOperations(user.uid));
+    const hasCache = Boolean(getCachedOperations(targetUid));
     if (!hasCache) setLoading(true);
     setError('');
     try {
-      const rows = await fetchUserOperations(user.uid);
+      const rows = await fetchUserOperations(targetUid);
+      if (activeUidRef.current !== targetUid) return;
       setItems(rows);
     } catch (err) {
+      if (activeUidRef.current !== targetUid) return;
       if (!hasCache) {
         setError(err.message || 'Failed to load processing history.');
       }
     } finally {
-      setLoading(false);
+      if (activeUidRef.current === targetUid) {
+        setLoading(false);
+      }
     }
   }, [user?.uid]);
 

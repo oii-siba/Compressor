@@ -18,9 +18,90 @@ import {
   browserLocalPersistence,
   browserSessionPersistence,
 } from 'firebase/auth';
-import { auth, googleProvider, isFirebaseConfigured } from '../config/firebase';
+import {
+  auth,
+  deleteFirebaseSlot,
+  getFirebaseSlot,
+  googleProvider,
+  isFirebaseConfigured,
+  setActiveFirebaseSlot,
+} from '../config/firebase';
 import { ensureUserDocument, updateUserPreferences } from '../services/firestoreHistory';
 import { clearUserCache, getCachedUserProfile } from '../services/userCache';
+
+const SAVED_ACCOUNTS_KEY = 'compressor_saved_accounts_v1';
+const MAX_SAVED_ACCOUNTS = 6;
+
+function loadSavedAccountStore() {
+  try {
+    const raw = localStorage.getItem(SAVED_ACCOUNTS_KEY);
+    if (!raw) return { activeSlotId: 'default', accounts: [] };
+    const parsed = JSON.parse(raw);
+    const accounts = Array.isArray(parsed?.accounts)
+      ? parsed.accounts.filter((a) => a && a.slotId && a.uid)
+      : [];
+    const activeSlotId =
+      typeof parsed?.activeSlotId === 'string' && parsed.activeSlotId
+        ? parsed.activeSlotId
+        : 'default';
+    return { activeSlotId, accounts };
+  } catch {
+    return { activeSlotId: 'default', accounts: [] };
+  }
+}
+
+function persistSavedAccountStore(activeSlotId, accounts) {
+  try {
+    const sanitized = (accounts || []).slice(0, MAX_SAVED_ACCOUNTS).map((a) => ({
+      slotId: String(a.slotId),
+      uid: String(a.uid),
+      email: String(a.email || ''),
+      name: String(a.name || 'User'),
+      photoURL: a.photoURL || null,
+      providerId: a.providerId || 'password',
+      lastActiveAt: Number(a.lastActiveAt || Date.now()),
+    }));
+    localStorage.setItem(
+      SAVED_ACCOUNTS_KEY,
+      JSON.stringify({
+        activeSlotId: activeSlotId || 'default',
+        accounts: sanitized,
+      })
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function buildUserObject(firebaseUser) {
+  if (!firebaseUser) return null;
+  const isGoogleProvider = firebaseUser.providerData?.some(
+    (p) => p?.providerId === 'google.com'
+  );
+  return {
+    uid: firebaseUser.uid,
+    email: firebaseUser.email,
+    name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'User',
+    emailVerified: Boolean(firebaseUser.emailVerified || isGoogleProvider),
+    photoURL: firebaseUser.photoURL,
+    raw: firebaseUser,
+  };
+}
+
+function buildAccountMeta(firebaseUser, slotId) {
+  const isGoogleProvider = firebaseUser.providerData?.some(
+    (p) => p?.providerId === 'google.com'
+  );
+  return {
+    slotId,
+    uid: firebaseUser.uid,
+    email: firebaseUser.email || '',
+    name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'User',
+    photoURL: firebaseUser.photoURL || null,
+    providerId: isGoogleProvider ? 'google.com' : 'password',
+    lastActiveAt: Date.now(),
+  };
+}
 
 const AuthContext = createContext(null);
 
@@ -115,6 +196,23 @@ const devDiagError = (...args) => {
 };
 
 export function AuthProvider({ children }) {
+  const initialStoreRef = useRef(null);
+  if (!initialStoreRef.current) {
+    initialStoreRef.current = loadSavedAccountStore();
+    if (isFirebaseConfigured) {
+      setActiveFirebaseSlot(initialStoreRef.current.activeSlotId || 'default');
+    }
+  }
+
+  const [activeSlotId, setActiveSlotId] = useState(
+    () => initialStoreRef.current.activeSlotId || 'default'
+  );
+  const [savedAccounts, setSavedAccounts] = useState(
+    () => initialStoreRef.current.accounts || []
+  );
+  const [slotSessionValidity, setSlotSessionValidity] = useState({});
+  const [accountSwitchLoading, setAccountSwitchLoading] = useState(false);
+  const [accountNotice, setAccountNotice] = useState(null);
   const [user, setUser] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
   const [authRedirectError, setAuthRedirectError] = useState(null);
@@ -122,15 +220,66 @@ export function AuthProvider({ children }) {
   const [holdAuthRedirect, setHoldAuthRedirect] = useState(false);
   const [loading, setLoading] = useState(true);
   const googleInFlightRef = useRef(false);
+  const redirectCheckedRef = useRef(false);
+
+  const upsertSavedAccount = (firebaseUser, slotId) => {
+    if (!firebaseUser?.uid) return;
+    const meta = buildAccountMeta(firebaseUser, slotId);
+    setSavedAccounts((prev) => {
+      const filtered = prev.filter((a) => a.uid !== meta.uid && a.slotId !== slotId);
+      const next = [meta, ...filtered].slice(0, MAX_SAVED_ACCOUNTS);
+      persistSavedAccountStore(slotId, next);
+      return next;
+    });
+    setSlotSessionValidity((prev) => ({ ...prev, [slotId]: true }));
+  };
 
   useEffect(() => {
-    if (!isFirebaseConfigured || !auth) {
+    persistSavedAccountStore(activeSlotId, savedAccounts);
+  }, [activeSlotId, savedAccounts]);
+
+  // Verify non-active saved account slots in the background on mount
+  useEffect(() => {
+    if (!isFirebaseConfigured) return;
+    const otherSlots = (initialStoreRef.current?.accounts || []).filter(
+      (a) => a.slotId && a.slotId !== activeSlotId
+    );
+    otherSlots.forEach(async (acc) => {
+      const slot = getFirebaseSlot(acc.slotId);
+      if (!slot?.auth) return;
+      try {
+        if (typeof slot.auth.authStateReady === 'function') {
+          await slot.auth.authStateReady();
+        }
+        const valid = Boolean(slot.auth.currentUser && slot.auth.currentUser.uid === acc.uid);
+        setSlotSessionValidity((prev) => ({ ...prev, [acc.slotId]: valid }));
+        if (valid && slot.auth.currentUser) {
+          const freshMeta = buildAccountMeta(slot.auth.currentUser, acc.slotId);
+          setSavedAccounts((prev) =>
+            prev.map((item) =>
+              item.slotId === acc.slotId ? { ...item, ...freshMeta, lastActiveAt: item.lastActiveAt } : item
+            )
+          );
+        }
+      } catch {
+        setSlotSessionValidity((prev) => ({ ...prev, [acc.slotId]: false }));
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const slot = getFirebaseSlot(activeSlotId);
+    const activeAuth = slot?.auth;
+    if (!isFirebaseConfigured || !activeAuth) {
       setLoading(false);
       return;
     }
 
+    setActiveFirebaseSlot(activeSlotId);
+
     let isMounted = true;
-    let redirectSettled = false;
+    let redirectSettled = redirectCheckedRef.current || activeSlotId !== 'default';
     let authSettled = false;
     const finishInitialLoading = () => {
       if (isMounted && redirectSettled && authSettled) {
@@ -138,88 +287,75 @@ export function AuthProvider({ children }) {
       }
     };
 
-    const redirectTimeout = setTimeout(() => {
-      redirectSettled = true;
-      finishInitialLoading();
-    }, 5000);
-
-    getRedirectResult(auth)
-      .then(async (result) => {
-        if (!isMounted) return;
-        if (result?.user) {
-          clearGoogleRedirectMarker();
-          const isGoogleProvider = result.user.providerData?.some(
-            (p) => p?.providerId === 'google.com'
-          );
-          devDiag('getRedirectResult returned user:', {
-            uid: result.user.uid,
-            emailVerified: result.user.emailVerified,
-            isGoogleProvider: Boolean(isGoogleProvider),
-            hasAuthCurrentUser: Boolean(auth.currentUser?.uid),
-          });
-          setUser({
-            uid: result.user.uid,
-            email: result.user.email,
-            name: result.user.displayName || result.user.email?.split('@')[0] || 'User',
-            emailVerified: Boolean(result.user.emailVerified || isGoogleProvider),
-            photoURL: result.user.photoURL,
-            raw: result.user,
-          });
-          setLoading(false);
-          ensureUserDocument(result.user).catch(() => {});
-        } else {
-          const pendingRedirect = consumeGoogleRedirectMarker();
-          devDiag('getRedirectResult returned null', {
-            hasAuthCurrentUser: Boolean(auth.currentUser?.uid),
-            hadPendingRedirect: Boolean(pendingRedirect),
-          });
-          if (pendingRedirect && !auth.currentUser) {
-            setAuthRedirectError(
-              `Google sign-in redirect did not complete because your browser blocked cross-origin session storage (${pendingRedirect.triggerCode || 'redirect'}). Please allow popups for this site and try again, or sign in with Email & Password.`
-            );
-          }
-        }
-      })
-      .catch((err) => {
-        clearGoogleRedirectMarker();
-        devDiagError('getRedirectResult error:', err?.code || err?.message);
-        if (err?.code === 'auth/account-exists-with-different-credential') {
-          const pendingCred = GoogleAuthProvider.credentialFromError(err);
-          const conflictEmail = err?.customData?.email || '';
-          if (pendingCred) {
-            setPendingGoogleLink({ email: conflictEmail, credential: pendingCred });
-          }
-        }
-        if (err?.code && err.code !== 'auth/no-current-user') {
-          setAuthRedirectError(mapFirebaseError(err));
-        }
-      })
-      .finally(() => {
-        clearTimeout(redirectTimeout);
+    let redirectTimeout = null;
+    if (!redirectSettled) {
+      redirectCheckedRef.current = true;
+      redirectTimeout = setTimeout(() => {
         redirectSettled = true;
         finishInitialLoading();
-      });
+      }, 5000);
 
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      getRedirectResult(activeAuth)
+        .then(async (result) => {
+          if (!isMounted) return;
+          if (result?.user) {
+            clearGoogleRedirectMarker();
+            const nextUser = buildUserObject(result.user);
+            devDiag('getRedirectResult returned user:', {
+              uid: result.user.uid,
+              emailVerified: result.user.emailVerified,
+              hasAuthCurrentUser: Boolean(activeAuth.currentUser?.uid),
+            });
+            setUser(nextUser);
+            upsertSavedAccount(result.user, activeSlotId);
+            setLoading(false);
+            ensureUserDocument(result.user).catch(() => {});
+          } else {
+            const pendingRedirect = consumeGoogleRedirectMarker();
+            devDiag('getRedirectResult returned null', {
+              hasAuthCurrentUser: Boolean(activeAuth.currentUser?.uid),
+              hadPendingRedirect: Boolean(pendingRedirect),
+            });
+            if (pendingRedirect && !activeAuth.currentUser) {
+              setAuthRedirectError(
+                `Google sign-in redirect did not complete because your browser blocked cross-origin session storage (${pendingRedirect.triggerCode || 'redirect'}). Please allow popups for this site and try again, or sign in with Email & Password.`
+              );
+            }
+          }
+        })
+        .catch((err) => {
+          clearGoogleRedirectMarker();
+          devDiagError('getRedirectResult error:', err?.code || err?.message);
+          if (err?.code === 'auth/account-exists-with-different-credential') {
+            const pendingCred = GoogleAuthProvider.credentialFromError(err);
+            const conflictEmail = err?.customData?.email || '';
+            if (pendingCred) {
+              setPendingGoogleLink({ email: conflictEmail, credential: pendingCred });
+            }
+          }
+          if (err?.code && err.code !== 'auth/no-current-user') {
+            setAuthRedirectError(mapFirebaseError(err));
+          }
+        })
+        .finally(() => {
+          clearTimeout(redirectTimeout);
+          redirectSettled = true;
+          finishInitialLoading();
+        });
+    }
+
+    const unsubscribe = onAuthStateChanged(activeAuth, (firebaseUser) => {
       authSettled = true;
       if (firebaseUser) {
-        const isGoogleProvider = firebaseUser.providerData?.some(
-          (p) => p?.providerId === 'google.com'
-        );
+        const nextUser = buildUserObject(firebaseUser);
         devDiag('onAuthStateChanged signed in:', {
           uid: firebaseUser.uid,
+          slotId: activeSlotId,
           emailVerified: firebaseUser.emailVerified,
-          isGoogleProvider: Boolean(isGoogleProvider),
-          hasAuthCurrentUser: Boolean(auth.currentUser?.uid),
+          hasAuthCurrentUser: Boolean(activeAuth.currentUser?.uid),
         });
-        setUser({
-          uid: firebaseUser.uid,
-          email: firebaseUser.email,
-          name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'User',
-          emailVerified: Boolean(firebaseUser.emailVerified || isGoogleProvider),
-          photoURL: firebaseUser.photoURL,
-          raw: firebaseUser,
-        });
+        setUser(nextUser);
+        upsertSavedAccount(firebaseUser, activeSlotId);
         // Reuse cached profile immediately and unblock ProtectedRoute without waiting for Firestore
         const cachedProfile = getCachedUserProfile(firebaseUser.uid);
         if (cachedProfile) setUserProfile(cachedProfile);
@@ -232,9 +368,10 @@ export function AuthProvider({ children }) {
           .catch(() => {});
       } else {
         devDiag('onAuthStateChanged: signed out', {
-          hasAuthCurrentUser: Boolean(auth.currentUser?.uid),
+          slotId: activeSlotId,
+          hasAuthCurrentUser: Boolean(activeAuth.currentUser?.uid),
         });
-        if (isMounted && !auth.currentUser) {
+        if (isMounted && !activeAuth.currentUser) {
           setUser(null);
           setUserProfile(null);
         }
@@ -244,10 +381,10 @@ export function AuthProvider({ children }) {
 
     return () => {
       isMounted = false;
-      clearTimeout(redirectTimeout);
+      if (redirectTimeout) clearTimeout(redirectTimeout);
       unsubscribe();
     };
-  }, []);
+  }, [activeSlotId]);
 
   useEffect(() => {
     if (!user || user.emailVerified) return undefined;
@@ -557,19 +694,240 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const allocateSlotForAdd = (reauthSlotId = null) => {
+    if (reauthSlotId) return reauthSlotId;
+    if (!user && savedAccounts.length === 0) return 'default';
+    return `acct_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  };
+
+  const finalizeAddedAccount = async (firebaseUser, targetSlotId) => {
+    const existingByUid = savedAccounts.find((a) => a.uid === firebaseUser.uid);
+    if (existingByUid && existingByUid.slotId !== targetSlotId) {
+      // Account already exists in another slot; clean up temp slot without touching existing session
+      const tempSlot = getFirebaseSlot(targetSlotId);
+      if (tempSlot?.auth && targetSlotId !== activeSlotId) {
+        await signOut(tempSlot.auth).catch(() => {});
+      }
+      await switchAccount(existingByUid.slotId);
+      setAccountNotice({
+        type: 'success',
+        message: `Switched to ${firebaseUser.displayName || firebaseUser.email}`,
+      });
+      return existingByUid;
+    }
+
+    setUserProfile(null);
+    setPendingGoogleLink(null);
+    setAuthRedirectError(null);
+    setActiveFirebaseSlot(targetSlotId);
+    setActiveSlotId(targetSlotId);
+    upsertSavedAccount(firebaseUser, targetSlotId);
+    const nextUser = buildUserObject(firebaseUser);
+    setUser(nextUser);
+    ensureUserDocument(firebaseUser)
+      .then((profile) => {
+        if (profile) setUserProfile(profile);
+      })
+      .catch(() => {});
+    setAccountNotice({
+      type: 'success',
+      message: `Added and switched to ${nextUser.name}`,
+    });
+    return buildAccountMeta(firebaseUser, targetSlotId);
+  };
+
+  const cleanupUnusedSlot = async (targetSlotId, reauthSlotId) => {
+    if (
+      !reauthSlotId &&
+      targetSlotId &&
+      targetSlotId !== 'default' &&
+      targetSlotId !== activeSlotId &&
+      !savedAccounts.some((a) => a.slotId === targetSlotId)
+    ) {
+      await deleteFirebaseSlot(targetSlotId);
+    }
+  };
+
+  const addAccountWithEmail = async (email, password, remember = true, reauthSlotId = null) => {
+    requireConfigured();
+    const targetSlotId = allocateSlotForAdd(reauthSlotId);
+    const slot = getFirebaseSlot(targetSlotId);
+    if (!slot?.auth) throw new Error('Unable to initialize Firebase Auth slot.');
+    setAccountSwitchLoading(true);
+    try {
+      await setPersistence(
+        slot.auth,
+        remember ? browserLocalPersistence : browserSessionPersistence
+      );
+      const cred = await signInWithEmailAndPassword(slot.auth, email.trim(), password);
+      return await finalizeAddedAccount(cred.user, targetSlotId);
+    } catch (err) {
+      await cleanupUnusedSlot(targetSlotId, reauthSlotId);
+      throw new Error(mapFirebaseError(err));
+    } finally {
+      setAccountSwitchLoading(false);
+    }
+  };
+
+  const addAccountWithGoogle = async (reauthSlotId = null) => {
+    requireConfigured();
+    const targetSlotId = allocateSlotForAdd(reauthSlotId);
+    const slot = getFirebaseSlot(targetSlotId);
+    if (!slot?.auth) throw new Error('Unable to initialize Firebase Auth slot.');
+    setAccountSwitchLoading(true);
+    try {
+      const cred = await signInWithPopup(slot.auth, googleProvider);
+      await setPersistence(slot.auth, browserLocalPersistence).catch(() => {});
+      return await finalizeAddedAccount(cred.user, targetSlotId);
+    } catch (err) {
+      await cleanupUnusedSlot(targetSlotId, reauthSlotId);
+      throw new Error(mapFirebaseError(err));
+    } finally {
+      setAccountSwitchLoading(false);
+    }
+  };
+
+  const switchAccount = async (targetSlotId) => {
+    requireConfigured();
+    if (!targetSlotId || targetSlotId === activeSlotId) return true;
+    const slot = getFirebaseSlot(targetSlotId);
+    if (!slot?.auth) {
+      throw new Error('Selected account session is unavailable.');
+    }
+    setAccountSwitchLoading(true);
+    try {
+      if (typeof slot.auth.authStateReady === 'function') {
+        await slot.auth.authStateReady();
+      }
+      const targetUser = slot.auth.currentUser;
+      if (!targetUser) {
+        setSlotSessionValidity((prev) => ({ ...prev, [targetSlotId]: false }));
+        const meta = savedAccounts.find((a) => a.slotId === targetSlotId);
+        throw new Error(
+          `Session for ${meta?.email || 'this account'} has expired. Please sign in again.`
+        );
+      }
+      setUserProfile(null);
+      setPendingGoogleLink(null);
+      setAuthRedirectError(null);
+      setActiveFirebaseSlot(targetSlotId);
+      setActiveSlotId(targetSlotId);
+      upsertSavedAccount(targetUser, targetSlotId);
+      const nextUser = buildUserObject(targetUser);
+      setUser(nextUser);
+      const cachedProfile = getCachedUserProfile(targetUser.uid);
+      if (cachedProfile) setUserProfile(cachedProfile);
+      ensureUserDocument(targetUser)
+        .then((profile) => {
+          if (profile) setUserProfile(profile);
+        })
+        .catch(() => {});
+      setAccountNotice({
+        type: 'success',
+        message: `Switched to ${nextUser.name}`,
+      });
+      return true;
+    } finally {
+      setAccountSwitchLoading(false);
+    }
+  };
+
+  const removeAccount = async (targetSlotId) => {
+    const slot = getFirebaseSlot(targetSlotId);
+    const targetAccount = savedAccounts.find((a) => a.slotId === targetSlotId);
+    if (targetAccount?.uid) {
+      clearUserCache(targetAccount.uid);
+    }
+    if (slot?.auth) {
+      await signOut(slot.auth).catch(() => {});
+    }
+
+    const remaining = savedAccounts.filter((a) => a.slotId !== targetSlotId);
+    setSavedAccounts(remaining);
+    setSlotSessionValidity((prev) => {
+      const next = { ...prev };
+      delete next[targetSlotId];
+      return next;
+    });
+
+    if (targetSlotId === activeSlotId) {
+      setUserProfile(null);
+      setPendingGoogleLink(null);
+      setAuthRedirectError(null);
+      // Try switching to another valid saved account, otherwise sign out cleanly
+      let switched = false;
+      for (const candidate of remaining) {
+        const candSlot = getFirebaseSlot(candidate.slotId);
+        if (candSlot?.auth?.currentUser) {
+          setActiveFirebaseSlot(candidate.slotId);
+          setActiveSlotId(candidate.slotId);
+          setUser(buildUserObject(candSlot.auth.currentUser));
+          switched = true;
+          break;
+        }
+      }
+      if (!switched) {
+        setActiveFirebaseSlot('default');
+        setActiveSlotId('default');
+        setUser(null);
+      }
+    }
+    setAccountNotice({
+      type: 'success',
+      message: `Removed ${targetAccount?.email || 'account'} from this device`,
+    });
+  };
+
   const logout = async () => {
-    const currentUid = auth?.currentUser?.uid || user?.uid;
-    clearUserCache(currentUid);
+    const uidsToClear = new Set([
+      auth?.currentUser?.uid,
+      user?.uid,
+      ...savedAccounts.map((a) => a.uid),
+    ]);
+    uidsToClear.forEach((uid) => {
+      if (uid) clearUserCache(uid);
+    });
     clearGoogleRedirectMarker();
     setUser(null);
     setUserProfile(null);
     setPendingGoogleLink(null);
     setAuthRedirectError(null);
-    if (isFirebaseConfigured && auth) {
-      await signOut(auth);
-      setPersistence(auth, browserLocalPersistence).catch(() => {});
+    setSavedAccounts([]);
+    setSlotSessionValidity({});
+    persistSavedAccountStore('default', []);
+
+    if (isFirebaseConfigured) {
+      const slotIds = Array.from(
+        new Set(['default', activeSlotId, ...savedAccounts.map((a) => a.slotId)].filter(Boolean))
+      );
+      const defaultSlot = getFirebaseSlot('default');
+      setActiveFirebaseSlot('default');
+      await Promise.allSettled(
+        slotIds.map(async (slotId) => {
+          const slot = getFirebaseSlot(slotId);
+          if (slot?.auth) {
+            await signOut(slot.auth).catch(() => {});
+          }
+          if (slotId !== 'default') {
+            await deleteFirebaseSlot(slotId);
+          }
+        })
+      );
+      if (defaultSlot?.auth) {
+        setPersistence(defaultSlot.auth, browserLocalPersistence).catch(() => {});
+      }
     }
+    setActiveSlotId('default');
   };
+
+  const accountsWithStatus = savedAccounts.map((acc) => ({
+    ...acc,
+    isActive: acc.slotId === activeSlotId,
+    sessionValid:
+      acc.slotId === activeSlotId
+        ? Boolean(user)
+        : slotSessionValidity[acc.slotId] !== false,
+  }));
 
   return (
     <AuthContext.Provider
@@ -577,6 +935,11 @@ export function AuthProvider({ children }) {
         user,
         userProfile,
         loading,
+        activeSlotId,
+        savedAccounts: accountsWithStatus,
+        accountSwitchLoading,
+        accountNotice,
+        clearAccountNotice: () => setAccountNotice(null),
         authRedirectError,
         pendingGoogleLink,
         linkPendingGoogleWithPassword,
@@ -587,6 +950,10 @@ export function AuthProvider({ children }) {
         login,
         register,
         loginWithGoogle,
+        addAccountWithEmail,
+        addAccountWithGoogle,
+        switchAccount,
+        removeAccount,
         resetPassword,
         resendVerification,
         refreshUserStatus,

@@ -1,4 +1,4 @@
-import { initializeApp, getApps } from 'firebase/app';
+import { initializeApp, getApps, deleteApp } from 'firebase/app';
 import {
   getAuth,
   initializeAuth,
@@ -41,10 +41,24 @@ let db = null;
 let storage = null;
 let googleProvider = null;
 
-if (isFirebaseConfigured) {
-  app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+const slotRegistry = new Map();
+let activeSlotId = 'default';
+
+function createFirebaseSlot(slotId) {
+  const existingApp =
+    slotId === 'default'
+      ? getApps().find((a) => a.name === '[DEFAULT]')
+      : getApps().find((a) => a.name === slotId);
+
+  const slotApp =
+    existingApp ||
+    (slotId === 'default'
+      ? initializeApp(firebaseConfig)
+      : initializeApp(firebaseConfig, slotId));
+
+  let slotAuth = null;
   try {
-    auth = initializeAuth(app, {
+    slotAuth = initializeAuth(slotApp, {
       persistence: [
         indexedDBLocalPersistence,
         browserLocalPersistence,
@@ -53,16 +67,65 @@ if (isFirebaseConfigured) {
       popupRedirectResolver: browserPopupRedirectResolver,
     });
   } catch {
-    auth = getAuth(app);
+    slotAuth = getAuth(slotApp);
   }
+
+  let slotDb = null;
   try {
-    db = initializeFirestore(app, {
+    slotDb = initializeFirestore(slotApp, {
       experimentalForceLongPolling: true,
     });
   } catch {
-    db = getFirestore(app);
+    slotDb = getFirestore(slotApp);
   }
-  storage = getStorage(app);
+
+  const slotStorage = getStorage(slotApp);
+  const entry = { app: slotApp, auth: slotAuth, db: slotDb, storage: slotStorage };
+  slotRegistry.set(slotId, entry);
+  return entry;
+}
+
+export function getFirebaseSlot(slotId = 'default') {
+  if (!isFirebaseConfigured) return null;
+  const key = slotId || 'default';
+  if (slotRegistry.has(key)) {
+    return slotRegistry.get(key);
+  }
+  return createFirebaseSlot(key);
+}
+
+export function setActiveFirebaseSlot(slotId = 'default') {
+  if (!isFirebaseConfigured) return null;
+  const key = slotId || 'default';
+  const entry = getFirebaseSlot(key);
+  activeSlotId = key;
+  app = entry.app;
+  auth = entry.auth;
+  db = entry.db;
+  storage = entry.storage;
+  return entry;
+}
+
+export function getActiveFirebaseSlotId() {
+  return activeSlotId;
+}
+
+export async function deleteFirebaseSlot(slotId) {
+  if (!slotId || slotId === 'default' || slotId === activeSlotId) return false;
+  const entry = slotRegistry.get(slotId);
+  slotRegistry.delete(slotId);
+  if (entry?.app) {
+    try {
+      await deleteApp(entry.app);
+    } catch {
+      // Ignore cleanup errors for already-deleted apps
+    }
+  }
+  return true;
+}
+
+if (isFirebaseConfigured) {
+  setActiveFirebaseSlot('default');
   googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({ prompt: 'select_account' });
 }
