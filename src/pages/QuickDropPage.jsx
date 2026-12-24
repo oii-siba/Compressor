@@ -27,7 +27,6 @@ import {
   UploadCloud,
   Video,
   X,
-  AlertCircle,
 } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import LandingFooterSection from '../components/LandingFooterSection';
@@ -453,16 +452,6 @@ export default function QuickDropPage() {
             </div>
           </div>
         </section>
-
-        {/* Storage Notice for Vercel Serverless */}
-        {capabilities && !capabilities.persistentStorage && (
-          <div className="rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 text-[#F4511E] shrink-0 mt-0.5" />
-            <p className="leading-relaxed">
-              <strong>Serverless Storage Notice:</strong> {capabilities.note}
-            </p>
-          </div>
-        )}
 
         {/* 2. Two-Column Send & Receive Workspace */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
