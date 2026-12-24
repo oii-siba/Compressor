@@ -41,7 +41,7 @@ export default function Navbar() {
   const dashboardCloseTimerRef = useRef(null);
   const profileCloseTimerRef = useRef(null);
 
-  const { user, logout } = useAuth();
+  const { user, loading: authLoading, logout } = useAuth();
   const settingsCtx = useSettings();
   const isDark = settingsCtx?.settings?.theme === 'dark';
   const toggleTheme = () => {
@@ -239,7 +239,12 @@ export default function Navbar() {
 
         {/* Right: Auth or Dashboard + Divider + Theme Toggle + Profile Dropdown */}
         <div className="hidden lg:flex items-center gap-2.5 shrink-0">
-          {user ? (
+          {authLoading && !user ? (
+            <div
+              aria-hidden="true"
+              className="w-28 h-8 rounded-full bg-slate-100 dark:bg-slate-800 animate-pulse"
+            />
+          ) : user ? (
             <>
               <div
                 className="relative"
@@ -597,7 +602,12 @@ export default function Navbar() {
 
         {/* User Dashboard / Auth Section */}
         <div className="border-t border-slate-100 dark:border-slate-800 pt-3.5">
-          {user ? (
+          {authLoading && !user ? (
+            <div
+              aria-hidden="true"
+              className="w-28 h-8 rounded-full bg-slate-100 dark:bg-slate-800 animate-pulse"
+            />
+          ) : user ? (
             <div className="space-y-2.5">
               <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 Account
