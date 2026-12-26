@@ -333,6 +333,11 @@ export default function QuickDropPage() {
     const token = receiverSession?.downloadToken;
     if (!sid || !token) return undefined;
 
+    const pollIntervalMs =
+      receiverSession?.status === 'accepted' || receiverSession?.status === 'sending'
+        ? 1000
+        : 2000;
+
     const hbId = setInterval(async () => {
       sendQuickDropHeartbeat(sid, token, localDeviceRef.current);
       try {
@@ -356,7 +361,7 @@ export default function QuickDropPage() {
           setReceiveError(msg || 'This QuickDrop session has expired or ended.');
         }
       }
-    }, 2000);
+    }, pollIntervalMs);
 
     const onPageHide = () => {
       disconnectQuickDropReceiver(sid, token);
@@ -367,7 +372,7 @@ export default function QuickDropPage() {
       clearInterval(hbId);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [receiverSession?.sessionId, receiverSession?.downloadToken]);
+  }, [receiverSession?.sessionId, receiverSession?.downloadToken, receiverSession?.status]);
 
   const maxFileSizeBytes = capabilities?.maxFileSizeBytes || 4 * 1024 * 1024;
 
@@ -756,53 +761,85 @@ export default function QuickDropPage() {
           {/* Dynamic Device Transfer Visualization */}
           <div className="lg:col-span-5">
             {senderSession || receiverSession || sendStatus === 'uploading' || sendStatus === 'preparing' ? (
-              <QuickDropDeviceTransfer
-                senderDevice={
-                  senderSession?.senderDevice ||
-                  receiverSession?.senderDevice ||
-                  localDevice
-                }
-                receiver={
-                  senderSession
-                    ? senderSession.receiver || null
-                    : receiverSession
-                      ? { ...localDevice, connected: true }
-                      : null
-                }
-                status={senderSession ? sendStatus : receiverSession?.status || sendStatus}
-                files={
-                  senderSession
-                    ? senderSession.files?.length
-                      ? senderSession.files
-                      : selectedFiles.map((f, idx) => {
-                          const uploadState = fileUploadStates[idx];
-                          return {
-                            fileId: String(idx),
-                            name: f.name,
-                            size: f.size,
-                            mimeType: f.type,
-                            rawFile: f,
-                            uploadStatus: uploadState?.status || 'pending',
-                            uploadProgress: uploadState?.progress ?? 0,
-                            downloaded: uploadState?.status === 'uploaded',
-                          };
-                        })
-                    : receiverSession
-                      ? receiverSession.files?.length
-                        ? receiverSession.files
-                        : receiverSession.proposedFiles || []
-                      : selectedFiles.map((f, idx) => ({
-                          fileId: String(idx),
-                          name: f.name,
-                          size: f.size,
-                          mimeType: f.type,
-                          rawFile: f,
-                          downloaded: false,
-                        }))
-                }
-                uploadProgress={uploadProgress}
-                code={senderSession?.code || receiverSession?.code}
-              />
+              (() => {
+                const isReceiverView = !senderSession && Boolean(receiverSession);
+                const arrivedFiles = receiverSession?.files || [];
+                const proposedFiles = receiverSession?.proposedFiles || [];
+                const receiverMappedFiles = isReceiverView
+                  ? (proposedFiles.length ? proposedFiles : arrivedFiles).map((pf, idx) => {
+                      const arrived = arrivedFiles[idx];
+                      return {
+                        ...pf,
+                        ...(arrived || {}),
+                        fileId: arrived?.fileId || pf.fileId || String(idx),
+                        uploadStatus: arrived
+                          ? 'uploaded'
+                          : receiverSession?.status === 'sending' && idx === arrivedFiles.length
+                            ? 'uploading'
+                            : 'pending',
+                        downloaded: Boolean(arrived?.downloaded),
+                      };
+                    })
+                  : [];
+                const receiverProgress =
+                  isReceiverView && proposedFiles.length > 0
+                    ? Math.round((arrivedFiles.length / proposedFiles.length) * 100)
+                    : 0;
+
+                return (
+                  <QuickDropDeviceTransfer
+                    senderDevice={
+                      senderSession?.senderDevice ||
+                      receiverSession?.senderDevice ||
+                      localDevice
+                    }
+                    receiver={
+                      senderSession
+                        ? senderSession.receiver || null
+                        : receiverSession
+                          ? { ...localDevice, connected: true }
+                          : null
+                    }
+                    status={
+                      senderSession
+                        ? sendStatus
+                        : receiverSession?.status === 'sending'
+                          ? 'downloading'
+                          : receiverSession?.status || sendStatus
+                    }
+                    files={
+                      senderSession
+                        ? senderSession.files?.length
+                          ? senderSession.files
+                          : selectedFiles.map((f, idx) => {
+                              const uploadState = fileUploadStates[idx];
+                              return {
+                                fileId: String(idx),
+                                name: f.name,
+                                size: f.size,
+                                mimeType: f.type,
+                                rawFile: f,
+                                uploadStatus: uploadState?.status || 'pending',
+                                uploadProgress: uploadState?.progress ?? 0,
+                                downloaded: uploadState?.status === 'uploaded',
+                              };
+                            })
+                        : isReceiverView
+                          ? receiverMappedFiles
+                          : selectedFiles.map((f, idx) => ({
+                              fileId: String(idx),
+                              name: f.name,
+                              size: f.size,
+                              mimeType: f.type,
+                              rawFile: f,
+                              downloaded: false,
+                            }))
+                    }
+                    uploadProgress={isReceiverView ? receiverProgress : uploadProgress}
+                    code={senderSession?.code || receiverSession?.code}
+                  />
+                );
+              })()
             ) : (
             <div className="relative">
               {/* Soft orange-purple ambient glow */}

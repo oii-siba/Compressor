@@ -221,18 +221,14 @@ export function QuickDropFlightBridge({
       const elapsed = now - startTime;
       const realRatio = Math.max(0, Math.min(1, (progressRef.current || 0) / 100));
 
-      if (animState === 'RECEIVING') {
-        t = Math.min(0.98, t + dt * 1.15);
-      } else {
-        // Continuous bird flight from Laptop (0.04) -> Phone (0.98)
-        // Never freezes in the middle even if uploadProgress pauses between chunks
-        const minSpeed = 0.68; // ~1.4s full flight
-        const catchup = realRatio > t ? (realRatio - t) * 2.2 : 0;
-        t += dt * (minSpeed + catchup);
-        if (t > 1.04) {
-          // Loop smoothly from Laptop again if upload is still in progress
-          t = 0.04;
-        }
+      // Continuous bird flight from Sender (0.04) -> Receiver (0.98)
+      // Never freezes in the middle even if uploadProgress pauses between chunks
+      const minSpeed = animState === 'RECEIVING' ? 0.72 : 0.68;
+      const catchup = realRatio > t ? (realRatio - t) * 2.2 : 0;
+      t += dt * (minSpeed + catchup);
+      if (t > 1.04) {
+        // Loop smoothly from Sender again while transfer is still in progress
+        t = 0.04;
       }
 
       const clampedT = Math.max(0.03, Math.min(0.98, t));
