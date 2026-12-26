@@ -616,7 +616,7 @@ export default function Navbar() {
       <div
         aria-hidden="true"
         onClick={() => setMobileOpen(false)}
-        className={`lg:hidden fixed inset-0 z-30 bg-slate-900/25 dark:bg-slate-950/55 backdrop-blur-[2px] transition-opacity duration-200 motion-reduce:transition-none ${
+        className={`lg:hidden fixed inset-0 z-30 bg-slate-950/30 dark:bg-slate-950/60 backdrop-blur-[2px] transition-opacity duration-200 motion-reduce:transition-none ${
           mobileOpen ? 'opacity-100 visible pointer-events-auto' : 'opacity-0 invisible pointer-events-none'
         }`}
       />
@@ -627,14 +627,14 @@ export default function Navbar() {
         aria-modal="true"
         aria-label="Mobile navigation"
         aria-hidden={!mobileOpen}
-        className={`lg:hidden fixed inset-x-3 sm:inset-x-6 top-3.5 sm:top-5 z-40 mx-auto max-w-[540px] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-3xl border border-orange-100/90 dark:border-slate-700/80 shadow-[0_20px_50px_rgba(244,81,30,0.12),0_8px_24px_rgba(15,23,42,0.08)] p-4 sm:p-5 flex flex-col gap-3.5 transition-all duration-200 ease-out origin-top motion-reduce:transition-none motion-reduce:transform-none ${
+        className={`lg:hidden fixed inset-x-3 sm:inset-x-6 top-3 sm:top-4 z-40 mx-auto max-w-[520px] max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-[0_20px_48px_-12px_rgba(15,23,42,0.16),0_0_0_1px_rgba(244,81,30,0.05)] p-4 sm:p-5 flex flex-col gap-3.5 transition-all duration-200 ease-out origin-top motion-reduce:transition-none motion-reduce:transform-none ${
           mobileOpen
             ? 'opacity-100 translate-y-0 scale-100 visible pointer-events-auto'
             : 'opacity-0 -translate-y-2 scale-[0.98] invisible pointer-events-none'
         }`}
       >
         {/* Drawer Header */}
-        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800/80">
           <Link
             to="/"
             onClick={() => setMobileOpen(false)}
@@ -648,9 +648,9 @@ export default function Navbar() {
             type="button"
             onClick={() => setMobileOpen(false)}
             aria-label="Close navigation menu"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-[#F4511E] hover:bg-orange-50 dark:hover:bg-slate-800 active:scale-95 transition-all"
+            className="w-8 h-8 rounded-full flex items-center justify-center border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600 active:scale-95 transition-all"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4 stroke-[2]" />
           </button>
         </div>
 
@@ -665,15 +665,15 @@ export default function Navbar() {
                 to={item.to}
                 tabIndex={mobileOpen ? 0 : -1}
                 onClick={() => setMobileOpen(false)}
-                className={`min-h-[44px] flex items-center justify-between text-sm font-medium px-3.5 py-2.5 rounded-xl transition-all active:scale-[0.99] ${
+                className={`min-h-[42px] flex items-center justify-between text-[13.5px] px-3 py-2 rounded-xl transition-all duration-150 active:scale-[0.99] ${
                   active
-                    ? 'text-[#F4511E] font-semibold bg-orange-50/90 dark:bg-orange-950/35 shadow-[inset_0_0_0_1px_rgba(244,81,30,0.14)]'
-                    : 'text-slate-700 dark:text-slate-200 hover:text-[#F4511E] hover:bg-slate-50 dark:hover:bg-slate-800/80'
+                    ? 'text-[#F4511E] font-semibold bg-orange-50/80 dark:bg-orange-950/30 ring-1 ring-[#F4511E]/15'
+                    : 'font-medium text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/60'
                 }`}
               >
                 <span className="flex items-center gap-3 min-w-0">
                   <Icon
-                    className={`w-4 h-4 shrink-0 ${
+                    className={`w-4 h-4 stroke-[1.85] shrink-0 transition-colors ${
                       active ? 'text-[#F4511E]' : 'text-slate-400 dark:text-slate-500'
                     }`}
                   />
@@ -686,21 +686,38 @@ export default function Navbar() {
         </div>
 
         {/* User Dashboard / Auth Section */}
-        <div className="border-t border-slate-100 dark:border-slate-800 pt-3.5">
+        <div className="border-t border-slate-100 dark:border-slate-800/80 pt-3.5">
           {authLoading && !user ? (
             <div
               aria-hidden="true"
               className="w-28 h-8 rounded-full bg-slate-100 dark:bg-slate-800 animate-pulse"
             />
           ) : user ? (
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2 px-1">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    Account
-                  </p>
-                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-                    {user.name} • {user.email}
+            <div className="space-y-3">
+              <div className="flex items-center gap-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 px-3 py-2.5">
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.name}
+                    referrerPolicy="no-referrer"
+                    className="w-8 h-8 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#ff6a2b] to-[#f4511e] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                    {(user.name || user.email || 'U').charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      {user.name}
+                    </p>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#F4511E] shrink-0">
+                      Account
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {user.email}
                   </p>
                 </div>
               </div>
@@ -719,14 +736,14 @@ export default function Navbar() {
                       to={item.to}
                       tabIndex={mobileOpen ? 0 : -1}
                       onClick={() => setMobileOpen(false)}
-                      className={`min-h-[44px] text-sm px-3 py-2.5 rounded-xl flex items-center gap-2.5 transition-all active:scale-[0.98] ${
+                      className={`min-h-[42px] text-[13px] px-3 py-2 rounded-xl flex items-center gap-2.5 border transition-all duration-150 active:scale-[0.98] ${
                         active
-                          ? 'text-[#F4511E] font-semibold bg-orange-50/90 dark:bg-orange-950/35 shadow-[inset_0_0_0_1px_rgba(244,81,30,0.14)]'
-                          : 'font-medium text-slate-700 dark:text-slate-200 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-slate-100/80 dark:hover:bg-slate-800'
+                          ? 'text-[#F4511E] font-semibold bg-orange-50/80 dark:bg-orange-950/30 border-[#F4511E]/20'
+                          : 'font-medium text-slate-700 dark:text-slate-200 bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 hover:bg-white dark:hover:bg-slate-800 hover:border-slate-300/80 dark:hover:border-slate-700'
                       }`}
                     >
                       <Icon
-                        className={`w-4 h-4 shrink-0 ${
+                        className={`w-4 h-4 stroke-[1.85] shrink-0 ${
                           active ? 'text-[#F4511E]' : 'text-slate-400 dark:text-slate-500'
                         }`}
                       />
@@ -741,10 +758,17 @@ export default function Navbar() {
                     setMobileOpen(false);
                     setAccountModal({ open: true, mode: 'switch' });
                   }}
-                  className="min-h-[44px] text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-slate-100/80 dark:hover:bg-slate-800 px-3 py-2.5 rounded-xl flex items-center gap-2 transition-all active:scale-[0.98]"
+                  className="min-h-[42px] text-[13px] font-medium text-slate-700 dark:text-slate-200 bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 hover:bg-white dark:hover:bg-slate-800 hover:border-slate-300/80 dark:hover:border-slate-700 px-3 py-2 rounded-xl flex items-center justify-between gap-1.5 transition-all duration-150 active:scale-[0.98]"
                 >
-                  <Users className="w-4 h-4 text-slate-400 shrink-0" />
-                  <span className="truncate">Switch</span>
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Users className="w-4 h-4 stroke-[1.85] text-slate-400 dark:text-slate-500 shrink-0" />
+                    <span className="truncate">Switch</span>
+                  </span>
+                  {savedAccounts.length > 1 && (
+                    <span className="rounded-full bg-orange-50 dark:bg-orange-950/50 text-[#F4511E] px-1.5 py-0.5 text-[10px] font-bold shrink-0">
+                      {savedAccounts.length}
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -753,9 +777,9 @@ export default function Navbar() {
                     setMobileOpen(false);
                     setAccountModal({ open: true, mode: 'add' });
                   }}
-                  className="min-h-[44px] text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-slate-100/80 dark:hover:bg-slate-800 px-3 py-2.5 rounded-xl flex items-center gap-2 transition-all active:scale-[0.98]"
+                  className="min-h-[42px] text-[13px] font-medium text-slate-700 dark:text-slate-200 bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 hover:bg-white dark:hover:bg-slate-800 hover:border-slate-300/80 dark:hover:border-slate-700 px-3 py-2 rounded-xl flex items-center gap-2.5 transition-all duration-150 active:scale-[0.98]"
                 >
-                  <UserPlus className="w-4 h-4 text-[#F4511E] shrink-0" />
+                  <UserPlus className="w-4 h-4 stroke-[1.85] text-[#F4511E] shrink-0" />
                   <span className="truncate">Add Account</span>
                 </button>
                 <button
@@ -766,9 +790,9 @@ export default function Navbar() {
                     navigate('/', { replace: true });
                     logout();
                   }}
-                  className="col-span-2 min-h-[44px] text-sm font-semibold text-red-600 dark:text-red-400 bg-red-50/60 dark:bg-red-950/20 hover:bg-red-50 dark:hover:bg-red-950/40 border border-red-100/80 dark:border-red-900/40 px-3.5 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+                  className="col-span-2 min-h-[42px] text-[13px] font-semibold text-red-600 dark:text-red-400 bg-white dark:bg-slate-900/60 hover:bg-red-50/80 dark:hover:bg-red-950/30 border border-red-200/80 dark:border-red-900/50 hover:border-red-300 dark:hover:border-red-800 px-3.5 py-2 rounded-xl flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.98]"
                 >
-                  <LogOut className="w-4 h-4 shrink-0" />
+                  <LogOut className="w-4 h-4 stroke-[1.85] shrink-0" />
                   <span>Sign Out</span>
                 </button>
               </div>
