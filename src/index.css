@@ -559,7 +559,39 @@
   color: transparent;
 }
 
-/* QuickDrop real-time flying file transfer animations */
+/* QuickDrop real-time bird-like curved flight animations */
+@keyframes qdDashFlow {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -32;
+  }
+}
+
+@keyframes qdReceivePulse {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.qd-dash-idle {
+  animation: qdDashFlow 2.6s linear infinite;
+}
+
+.qd-dash-active {
+  animation: qdDashFlow 0.95s linear infinite;
+}
+
+.qd-receive-pulse {
+  animation: qdReceivePulse 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @keyframes qdFlyHorizontal {
   0% {
     opacity: 0;
@@ -635,7 +667,10 @@
   .saas-card,
   .neu-btn-secondary,
   .qd-fly-horizontal,
-  .qd-fly-vertical {
+  .qd-fly-vertical,
+  .qd-dash-idle,
+  .qd-dash-active,
+  .qd-receive-pulse {
     animation: none !important;
     transition: none !important;
   }

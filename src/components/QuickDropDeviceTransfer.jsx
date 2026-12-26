@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
   ArrowRight,
+  Check,
   CheckCircle2,
   FileArchive,
   FileText,
@@ -48,6 +49,274 @@ function getFileIcon(name = '', mime = '') {
   return FileText;
 }
 
+export function QuickDropFlightBridge({
+  animState = 'IDLE', // 'IDLE' | 'CONNECTING' | 'SENDING' | 'RECEIVING' | 'COMPLETED' | 'ERROR'
+  uploadProgress = 0,
+  activeFile = null,
+}) {
+  const gradId = useId();
+  const hPathRef = useRef(null);
+  const vPathRef = useRef(null);
+  const progressRef = useRef(uploadProgress);
+  progressRef.current = uploadProgress;
+
+  const [flightPos, setFlightPos] = useState(null);
+
+  const ActiveFileIcon = useMemo(
+    () => getFileIcon(activeFile?.name, activeFile?.mimeType),
+    [activeFile?.name, activeFile?.mimeType]
+  );
+
+  useEffect(() => {
+    const isFlying = animState === 'SENDING' || animState === 'RECEIVING';
+    if (!isFlying) {
+      setFlightPos(null);
+      return undefined;
+    }
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      setFlightPos({
+        hx: 60,
+        hy: 26,
+        hAngle: 0,
+        vx: 28,
+        vy: 34,
+        vAngle: 0,
+        trail: [],
+      });
+      return undefined;
+    }
+
+    let rafId = 0;
+    let smoothedT = Math.max(0.05, Math.min(0.95, (progressRef.current || 0) / 100));
+    const startTime = performance.now();
+
+    const samplePath = (pathEl, t, flutterY, flutterX) => {
+      if (!pathEl || typeof pathEl.getTotalLength !== 'function') return null;
+      const len = pathEl.getTotalLength();
+      if (!len) return null;
+      const clampedT = Math.max(0.02, Math.min(0.98, t));
+      const pt = pathEl.getPointAtLength(clampedT * len);
+      const ahead = pathEl.getPointAtLength(Math.min(len, clampedT * len + 3));
+      const angle = (Math.atan2(ahead.y - pt.y, ahead.x - pt.x) * 180) / Math.PI;
+      return {
+        x: pt.x + flutterX,
+        y: pt.y + flutterY,
+        angle,
+      };
+    };
+
+    const tick = (now) => {
+      const elapsed = now - startTime;
+      const realRatio = Math.max(0, Math.min(1, (progressRef.current || 0) / 100));
+
+      // Synchronize with real uploadProgress while keeping gentle forward flight motion
+      if (animState === 'RECEIVING') {
+        smoothedT += (0.94 - smoothedT) * 0.12;
+      } else if (realRatio > 0.02) {
+        const targetT = Math.max(0.06, Math.min(0.96, realRatio));
+        smoothedT += (targetT - smoothedT) * 0.14;
+      } else {
+        // Gentle early-flight hover near start until bytes begin flowing
+        smoothedT = 0.12 + 0.06 * Math.sin(elapsed * 0.004);
+      }
+
+      // Bird-like wing-beat flutter & tilt
+      const flutter = Math.sin(elapsed * 0.013);
+      const wingTilt = flutter * 6;
+      const hSample = samplePath(hPathRef.current, smoothedT, flutter * 2.6, 0);
+      const vSample = samplePath(vPathRef.current, smoothedT, 0, flutter * 2.4);
+
+      const trail = [0.09, 0.18]
+        .map((offset, idx) => {
+          const tt = smoothedT - offset;
+          if (tt <= 0.02) return null;
+          const hs = samplePath(hPathRef.current, tt, Math.sin(elapsed * 0.013 - (idx + 1) * 0.7) * 1.8, 0);
+          const vs = samplePath(vPathRef.current, tt, 0, Math.sin(elapsed * 0.013 - (idx + 1) * 0.7) * 1.6);
+          return { hs, vs, opacity: idx === 0 ? 0.45 : 0.22, scale: idx === 0 ? 0.9 : 0.65 };
+        })
+        .filter(Boolean);
+
+      setFlightPos({
+        hx: hSample?.x ?? 60,
+        hy: hSample?.y ?? 26,
+        hAngle: (hSample?.angle ?? 0) * 0.45 + wingTilt,
+        vx: vSample?.x ?? 28,
+        vy: vSample?.y ?? 34,
+        vAngle: wingTilt * 0.8,
+        trail,
+      });
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [animState]);
+
+  const strokeUrl =
+    animState === 'COMPLETED'
+      ? '#10b981'
+      : animState === 'ERROR'
+        ? '#ef4444'
+        : `url(#${gradId})`;
+
+  const dashClass =
+    animState === 'CONNECTING' || animState === 'SENDING' || animState === 'RECEIVING'
+      ? 'qd-dash-active'
+      : animState === 'IDLE'
+        ? 'qd-dash-idle'
+        : '';
+
+  const pathOpacity =
+    animState === 'ERROR' ? 0.45 : animState === 'IDLE' ? 0.55 : 0.92;
+
+  return (
+    <div className="relative flex flex-col items-center justify-center py-1 sm:py-0 w-24 sm:w-28 shrink-0">
+      {/* Desktop Horizontal Curved Bird-Flight Path */}
+      <svg
+        viewBox="0 0 120 52"
+        className="hidden sm:block w-full h-12 overflow-visible"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#FF6D00" />
+            <stop offset="52%" stopColor="#F4511E" />
+            <stop offset="100%" stopColor="#9333ea" />
+          </linearGradient>
+        </defs>
+        <path
+          ref={hPathRef}
+          d="M 6 32 Q 34 10, 60 26 T 114 22"
+          fill="none"
+          stroke={strokeUrl}
+          strokeWidth={animState === 'COMPLETED' ? '2.5' : '2.4'}
+          strokeLinecap="round"
+          strokeDasharray={animState === 'COMPLETED' ? 'none' : '1 7'}
+          className={dashClass}
+          style={{ opacity: pathOpacity }}
+        />
+
+        {/* Subtle motion trail dots on horizontal path */}
+        {flightPos?.trail?.map((item, idx) =>
+          item.hs ? (
+            <circle
+              key={`ht-${idx}`}
+              cx={item.hs.x}
+              cy={item.hs.y}
+              r={2.5 * item.scale}
+              fill="#F4511E"
+              opacity={item.opacity}
+            />
+          ) : null
+        )}
+      </svg>
+
+      {/* Mobile Vertical Curved Bird-Flight Path */}
+      <svg
+        viewBox="0 0 56 64"
+        className="sm:hidden w-14 h-16 overflow-visible"
+        aria-hidden="true"
+      >
+        <path
+          ref={vPathRef}
+          d="M 28 4 Q 44 20, 28 34 T 28 60"
+          fill="none"
+          stroke={strokeUrl}
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeDasharray={animState === 'COMPLETED' ? 'none' : '1 7'}
+          className={dashClass}
+          style={{ opacity: pathOpacity }}
+        />
+
+        {/* Subtle motion trail dots on vertical path */}
+        {flightPos?.trail?.map((item, idx) =>
+          item.vs ? (
+            <circle
+              key={`vt-${idx}`}
+              cx={item.vs.x}
+              cy={item.vs.y}
+              r={2.4 * item.scale}
+              fill="#F4511E"
+              opacity={item.opacity}
+            />
+          ) : null
+        )}
+      </svg>
+
+      {/* Flying File Badge following the curved path */}
+      {(animState === 'SENDING' || animState === 'RECEIVING') && flightPos && (
+        <>
+          <div
+            className="hidden sm:flex absolute items-center gap-1 rounded-xl bg-white dark:bg-slate-900 border border-orange-200 dark:border-orange-800/70 px-2 py-1 shadow-[0_8px_20px_rgba(244,81,30,0.24)] max-w-[116px] pointer-events-none"
+            style={{
+              left: `${(flightPos.hx / 120) * 100}%`,
+              top: `${(flightPos.hy / 52) * 100}%`,
+              transform: `translate(-50%, -50%) rotate(${flightPos.hAngle.toFixed(1)}deg)`,
+            }}
+          >
+            <ActiveFileIcon className="w-3.5 h-3.5 text-[#F4511E] shrink-0" />
+            {activeFile?.name && (
+              <span className="text-[10px] font-semibold text-slate-800 dark:text-slate-100 truncate">
+                {activeFile.name}
+              </span>
+            )}
+          </div>
+          <div
+            className="sm:hidden absolute flex items-center gap-1 rounded-xl bg-white dark:bg-slate-900 border border-orange-200 dark:border-orange-800/70 px-2 py-1 shadow-[0_8px_20px_rgba(244,81,30,0.24)] max-w-[130px] pointer-events-none"
+            style={{
+              left: `${(flightPos.vx / 56) * 100}%`,
+              top: `${(flightPos.vy / 64) * 100}%`,
+              transform: `translate(-50%, -50%) rotate(${flightPos.vAngle.toFixed(1)}deg)`,
+            }}
+          >
+            <ActiveFileIcon className="w-3.5 h-3.5 text-[#F4511E] shrink-0" />
+            {activeFile?.name && (
+              <span className="text-[10px] font-semibold text-slate-800 dark:text-slate-100 truncate">
+                {activeFile.name}
+              </span>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Center Status Icon when not actively flying */}
+      {animState !== 'SENDING' && animState !== 'RECEIVING' && (
+        <span
+          className={`absolute w-7 h-7 rounded-full flex items-center justify-center border shadow-xs transition-all duration-300 ${
+            animState === 'COMPLETED'
+              ? 'bg-emerald-500 border-emerald-400 text-white scale-105'
+              : animState === 'ERROR'
+                ? 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-800 text-red-500'
+                : animState === 'CONNECTING'
+                  ? 'bg-gradient-to-r from-[#FF6D00] to-[#9333ea] border-white/40 text-white'
+                  : 'bg-white dark:bg-slate-900 border-orange-200/80 dark:border-slate-700 text-[#F4511E]'
+          }`}
+        >
+          {animState === 'COMPLETED' ? (
+            <CheckCircle2 className="w-4 h-4" />
+          ) : animState === 'ERROR' ? (
+            <AlertCircle className="w-3.5 h-3.5" />
+          ) : (
+            <>
+              <ArrowRight className="hidden sm:block w-3.5 h-3.5" />
+              <ArrowDown className="sm:hidden w-3.5 h-3.5" />
+            </>
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export default function QuickDropDeviceTransfer({
   senderDevice,
   receiver,
@@ -63,19 +332,46 @@ export default function QuickDropDeviceTransfer({
 
   const isUploading = status === 'uploading' || status === 'preparing' || status === 'sending';
   const isDownloading = status === 'downloading';
-  const isActiveTransfer = isUploading || isDownloading;
   const isAccepted = status === 'accepted';
   const isCompleted = status === 'completed' || status === 'transfer_completed' || status === 'receiver_downloaded';
   const isReceiverDownloaded = status === 'receiver_downloaded' || (files.length > 0 && files.every((f) => f.downloaded));
   const isDeclined = status === 'declined';
   const isFailedOrEnded = status === 'expired' || status === 'cancelled' || status === 'failed';
 
+  const animState = isFailedOrEnded || isDeclined
+    ? 'ERROR'
+    : isCompleted
+      ? 'COMPLETED'
+      : isDownloading
+        ? 'RECEIVING'
+        : isUploading
+          ? 'SENDING'
+          : isReceiverConnected || isAccepted
+            ? 'CONNECTING'
+            : 'IDLE';
+
+  const [receivePulse, setReceivePulse] = useState(false);
+  const prevCompletedRef = useRef(isCompleted);
+
+  useEffect(() => {
+    if (isCompleted && !prevCompletedRef.current) {
+      setReceivePulse(true);
+      const t = setTimeout(() => setReceivePulse(false), 950);
+      prevCompletedRef.current = true;
+      return () => clearTimeout(t);
+    }
+    if (!isCompleted) {
+      prevCompletedRef.current = false;
+      setReceivePulse(false);
+    }
+    return undefined;
+  }, [isCompleted]);
+
   const totalFiles = files.length;
   const downloadedFiles = files.filter((f) => f.downloaded);
   const transferredCount = isCompleted ? totalFiles : downloadedFiles.length;
   const activeFile =
     files.find((f) => !f.downloaded) || files[0] || null;
-  const ActiveFileIcon = getFileIcon(activeFile?.name, activeFile?.mimeType);
 
   return (
     <div className="relative">
@@ -137,68 +433,12 @@ export default function QuickDropDeviceTransfer({
             </p>
           </div>
 
-          {/* Center Animated Transfer Path */}
-          <div className="relative flex flex-col items-center justify-center py-1 sm:py-0 sm:w-28 shrink-0">
-            {/* Connection line */}
-            <div
-              className={`hidden sm:block w-full h-[2px] rounded-full transition-colors ${
-                isCompleted
-                  ? 'bg-emerald-400/80'
-                  : isReceiverConnected || isActiveTransfer
-                    ? 'bg-gradient-to-r from-[#FF6D00] via-[#F4511E] to-[#9333ea]'
-                    : 'border-t-2 border-dashed border-slate-300 dark:border-slate-700 bg-transparent'
-              }`}
-            />
-            <div
-              className={`sm:hidden h-8 w-[2px] rounded-full transition-colors ${
-                isCompleted
-                  ? 'bg-emerald-400/80'
-                  : isReceiverConnected || isActiveTransfer
-                    ? 'bg-gradient-to-b from-[#FF6D00] via-[#F4511E] to-[#9333ea]'
-                    : 'border-l-2 border-dashed border-slate-300 dark:border-slate-700 bg-transparent'
-              }`}
-            />
-
-            {/* Flying File Card during real active transfer */}
-            {isActiveTransfer && activeFile && (
-              <>
-                <div className="hidden sm:flex qd-fly-horizontal absolute items-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border border-orange-200 dark:border-orange-800/70 px-2.5 py-1.5 shadow-[0_8px_20px_rgba(244,81,30,0.22)] max-w-[130px] pointer-events-none">
-                  <ActiveFileIcon className="w-3.5 h-3.5 text-[#F4511E] shrink-0" />
-                  <span className="text-[10px] font-semibold text-slate-800 dark:text-slate-100 truncate">
-                    {activeFile.name}
-                  </span>
-                </div>
-                <div className="sm:hidden qd-fly-vertical absolute flex items-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border border-orange-200 dark:border-orange-800/70 px-2.5 py-1 shadow-[0_8px_20px_rgba(244,81,30,0.22)] max-w-[150px] pointer-events-none">
-                  <ActiveFileIcon className="w-3.5 h-3.5 text-[#F4511E] shrink-0" />
-                  <span className="text-[10px] font-semibold text-slate-800 dark:text-slate-100 truncate">
-                    {activeFile.name}
-                  </span>
-                </div>
-              </>
-            )}
-
-            {/* Center Arrow / Check Icon when idle/connected/completed */}
-            {!isActiveTransfer && (
-              <span
-                className={`absolute w-7 h-7 rounded-full flex items-center justify-center border shadow-xs ${
-                  isCompleted
-                    ? 'bg-emerald-500 border-emerald-400 text-white'
-                    : isReceiverConnected
-                      ? 'bg-gradient-to-r from-[#FF6D00] to-[#9333ea] border-white/40 text-white'
-                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400'
-                }`}
-              >
-                {isCompleted ? (
-                  <CheckCircle2 className="w-4 h-4" />
-                ) : (
-                  <>
-                    <ArrowRight className="hidden sm:block w-3.5 h-3.5" />
-                    <ArrowDown className="sm:hidden w-3.5 h-3.5" />
-                  </>
-                )}
-              </span>
-            )}
-          </div>
+          {/* Center Curved Bird-Flight Transfer Path */}
+          <QuickDropFlightBridge
+            animState={animState}
+            uploadProgress={uploadProgress}
+            activeFile={activeFile}
+          />
 
           {/* Receiver Device (Real connected state or honest waiting/disconnected state) */}
           {receiver ? (
@@ -211,16 +451,31 @@ export default function QuickDropDeviceTransfer({
                     : 'bg-slate-50/70 dark:bg-slate-950/50 border border-dashed border-amber-300 dark:border-amber-800/70 opacity-85'
               }`}
             >
-              <div
-                className={`w-11 h-11 rounded-2xl flex items-center justify-center mx-auto mb-2 ${
-                  isCompleted
-                    ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-300'
-                    : isReceiverConnected
-                      ? 'bg-gradient-to-br from-purple-50 to-purple-100/80 dark:from-purple-950/60 dark:to-purple-900/30 ring-1 ring-purple-200/70 text-purple-600 dark:text-purple-400'
-                      : 'bg-amber-50 dark:bg-amber-950/40 text-amber-600'
-                }`}
-              >
-                <ReceiverIcon className="w-5 h-5" />
+              <div className="relative w-11 h-11 mx-auto mb-2">
+                {receivePulse && (
+                  <span
+                    aria-hidden="true"
+                    className="qd-receive-pulse absolute inset-0 rounded-2xl bg-emerald-400/35 ring-2 ring-emerald-400/70"
+                  />
+                )}
+                <div
+                  className={`relative w-11 h-11 rounded-2xl flex items-center justify-center transition-transform duration-300 ${
+                    receivePulse ? 'scale-110' : 'scale-100'
+                  } ${
+                    isCompleted
+                      ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-300'
+                      : isReceiverConnected
+                        ? 'bg-gradient-to-br from-purple-50 to-purple-100/80 dark:from-purple-950/60 dark:to-purple-900/30 ring-1 ring-purple-200/70 text-purple-600 dark:text-purple-400'
+                        : 'bg-amber-50 dark:bg-amber-950/40 text-amber-600'
+                  }`}
+                >
+                  <ReceiverIcon className="w-5 h-5" />
+                </div>
+                {isCompleted && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-xs ring-2 ring-white dark:ring-slate-900">
+                    <Check className="w-2.5 h-2.5 stroke-[3]" />
+                  </span>
+                )}
               </div>
               <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
                 {receiver.label || 'Connected Device'}

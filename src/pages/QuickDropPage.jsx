@@ -33,7 +33,7 @@ import {
 import PageShell from '../components/PageShell';
 import LandingFooterSection from '../components/LandingFooterSection';
 import QuickDropQrScannerModal from '../components/QuickDropQrScannerModal';
-import QuickDropDeviceTransfer from '../components/QuickDropDeviceTransfer';
+import QuickDropDeviceTransfer, { QuickDropFlightBridge } from '../components/QuickDropDeviceTransfer';
 import { formatBytes } from '../utils/compressFile';
 import {
   buildQuickDropShareUrl,
@@ -728,18 +728,12 @@ export default function QuickDropPage() {
                   </div>
 
                   {/* Animated Transfer Bridge */}
-                  <div className="flex flex-col items-center gap-2 px-1 shrink-0">
+                  <div className="flex flex-col items-center gap-1 px-1 shrink-0">
                     <span className="px-3 py-1 rounded-full bg-gradient-to-r from-[#FF6D00] via-[#F4511E] to-[#9333ea] text-white font-mono text-[11px] font-extrabold tracking-[0.15em] shadow-[0_6px_18px_rgba(244,81,30,0.34)] ring-1 ring-white/30">
                       482 731
                     </span>
 
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#FF6D00] animate-ping motion-reduce:animate-none" />
-                      <span className="w-5 sm:w-7 h-[2px] rounded-full bg-gradient-to-r from-[#FF6D00] to-[#9333ea] opacity-75" />
-                      <span className="w-6 h-6 rounded-full bg-orange-50 dark:bg-orange-950/50 border border-orange-200/80 dark:border-orange-800/60 flex items-center justify-center text-[#F4511E] shadow-xs">
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </span>
-                    </div>
+                    <QuickDropFlightBridge animState="IDLE" />
                   </div>
 
                   {/* Mobile Mini-Card */}
