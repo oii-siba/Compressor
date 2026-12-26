@@ -1,41 +1,72 @@
 // In-memory handoff for passing processed files from Compressor/Converter into QuickDrop
 let pendingQuickDropTransferFiles = [];
 
-export function detectDeviceInfo() {
-  if (typeof navigator === 'undefined') {
-    return { type: 'laptop', label: 'Sender Device' };
-  }
-  const ua = navigator.userAgent || '';
-  const isTouch =
-    typeof window !== 'undefined' &&
-    (navigator.maxTouchPoints > 0 || window.matchMedia?.('(pointer: coarse)')?.matches);
-  const width = typeof window !== 'undefined' ? window.innerWidth : 1280;
+export function detectDeviceInfo(env) {
+  const nav = env?.navigator ?? (typeof navigator !== 'undefined' ? navigator : null);
+  const win = env?.window ?? (typeof window !== 'undefined' ? window : null);
 
+  if (!nav) {
+    return { type: 'laptop', label: 'Unknown Device' };
+  }
+
+  const ua = String(nav.userAgent || '');
+  const uaData = nav.userAgentData || null;
+  const platformHint = String(uaData?.platform || '').toLowerCase();
+  const maxTouchPoints = Number(nav.maxTouchPoints || 0);
+  const isCoarsePointer = Boolean(win?.matchMedia?.('(pointer: coarse)')?.matches);
+  const isTouch = maxTouchPoints > 0 || isCoarsePointer;
+  const width = Number(win?.innerWidth || 1280);
+
+  // 1. Apple mobile/tablet first (must run before Android/Mac checks; iPadOS 13+ may report Macintosh)
   if (/iPhone/i.test(ua)) {
     return { type: 'smartphone', label: 'iPhone' };
   }
-  if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && isTouch)) {
+  if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && isTouch) || (platformHint === 'macos' && isTouch)) {
     return { type: 'tablet', label: 'iPad' };
   }
-  if (/Android/i.test(ua)) {
-    if (/Mobile/i.test(ua) || width < 768) {
+
+  // 2. Android Phone vs Android Tablet
+  if (/Android/i.test(ua) || platformHint === 'android') {
+    const isAndroidPhone =
+      uaData?.mobile === true ||
+      /Mobile/i.test(ua) ||
+      (uaData?.mobile !== false && width < 768);
+    if (isAndroidPhone) {
       return { type: 'smartphone', label: 'Android Phone' };
     }
     return { type: 'tablet', label: 'Android Tablet' };
   }
-  if (/Mobile/i.test(ua)) {
+
+  // 3. Other mobile phones
+  if (/Mobile|Windows Phone/i.test(ua) || uaData?.mobile === true) {
     return { type: 'smartphone', label: 'Mobile Phone' };
   }
-  if (/Macintosh|Mac OS X/i.test(ua)) {
-    return { type: 'laptop', label: 'Mac' };
+
+  // 4. macOS / MacBook
+  if (/Macintosh|Mac OS X/i.test(ua) || platformHint === 'macos') {
+    return {
+      type: width >= 1600 ? 'desktop' : 'laptop',
+      label: width >= 1600 ? 'Mac Desktop' : 'MacBook',
+    };
   }
-  if (/Windows/i.test(ua)) {
-    return { type: width >= 1440 ? 'desktop' : 'laptop', label: width >= 1440 ? 'Windows PC' : 'Windows Laptop' };
+
+  // 5. Windows Desktop / Laptop
+  if (/Windows/i.test(ua) || platformHint === 'windows') {
+    return {
+      type: width >= 1440 ? 'desktop' : 'laptop',
+      label: width >= 1440 ? 'Windows Desktop' : 'Windows Laptop',
+    };
   }
-  if (/Linux/i.test(ua)) {
-    return { type: width >= 1440 ? 'desktop' : 'laptop', label: 'Linux PC' };
+
+  // 6. Linux Desktop / Laptop
+  if (/Linux|X11|CrOS/i.test(ua) || platformHint === 'linux' || platformHint === 'chrome os') {
+    return {
+      type: width >= 1440 ? 'desktop' : 'laptop',
+      label: width >= 1440 ? 'Linux Desktop' : 'Linux Laptop',
+    };
   }
-  return { type: width >= 1440 ? 'desktop' : 'laptop', label: 'Desktop Browser' };
+
+  return { type: width >= 1440 ? 'desktop' : 'laptop', label: 'Unknown Device' };
 }
 
 export function setPendingQuickDropFiles(files = []) {

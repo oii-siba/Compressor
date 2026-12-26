@@ -17,6 +17,7 @@ import {
   Link2,
   Loader2,
   LogOut,
+  Monitor,
   Music,
   Plus,
   QrCode,
@@ -25,6 +26,7 @@ import {
   Share2,
   ShieldCheck,
   Smartphone,
+  Tablet,
   Trash2,
   UploadCloud,
   Video,
@@ -678,32 +680,55 @@ export default function QuickDropPage() {
             </div>
           </div>
 
-          {/* Laptop -> Mobile Visual Illustration OR Live Connected Device Transfer */}
+          {/* Dynamic Device Transfer Visualization */}
           <div className="lg:col-span-5">
-            {senderSession || sendStatus === 'uploading' || sendStatus === 'preparing' ? (
+            {senderSession || receiverSession || sendStatus === 'uploading' || sendStatus === 'preparing' ? (
               <QuickDropDeviceTransfer
-                senderDevice={senderSession?.senderDevice || localDevice}
-                receiver={senderSession?.receiver || null}
-                status={sendStatus}
+                senderDevice={
+                  senderSession?.senderDevice ||
+                  receiverSession?.senderDevice ||
+                  localDevice
+                }
+                receiver={
+                  senderSession
+                    ? senderSession.receiver || null
+                    : receiverSession
+                      ? { ...localDevice, connected: true }
+                      : null
+                }
+                status={senderSession ? sendStatus : receiverSession?.status || sendStatus}
                 files={
-                  senderSession?.files?.length
-                    ? senderSession.files
-                    : selectedFiles.map((f, idx) => {
-                        const uploadState = fileUploadStates[idx];
-                        return {
+                  senderSession
+                    ? senderSession.files?.length
+                      ? senderSession.files
+                      : selectedFiles.map((f, idx) => {
+                          const uploadState = fileUploadStates[idx];
+                          return {
+                            fileId: String(idx),
+                            name: f.name,
+                            size: f.size,
+                            mimeType: f.type,
+                            rawFile: f,
+                            uploadStatus: uploadState?.status || 'pending',
+                            uploadProgress: uploadState?.progress ?? 0,
+                            downloaded: uploadState?.status === 'uploaded',
+                          };
+                        })
+                    : receiverSession
+                      ? receiverSession.files?.length
+                        ? receiverSession.files
+                        : receiverSession.proposedFiles || []
+                      : selectedFiles.map((f, idx) => ({
                           fileId: String(idx),
                           name: f.name,
                           size: f.size,
                           mimeType: f.type,
                           rawFile: f,
-                          uploadStatus: uploadState?.status || 'pending',
-                          uploadProgress: uploadState?.progress ?? 0,
-                          downloaded: uploadState?.status === 'uploaded',
-                        };
-                      })
+                          downloaded: false,
+                        }))
                 }
                 uploadProgress={uploadProgress}
-                code={senderSession?.code}
+                code={senderSession?.code || receiverSession?.code}
               />
             ) : (
             <div className="relative">
@@ -721,18 +746,30 @@ export default function QuickDropPage() {
                 />
 
                 <div className="relative flex items-center justify-between gap-2.5 sm:gap-4">
-                  {/* Laptop Mini-Card */}
-                  <div className="flex-1 min-w-0 rounded-[22px] bg-white/95 dark:bg-slate-950/90 border border-orange-100/90 dark:border-slate-800 p-4 sm:p-5 shadow-[0_10px_26px_rgba(244,81,30,0.08)] text-center gentle-bob motion-reduce:animate-none">
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-50 to-orange-100/80 dark:from-orange-950/60 dark:to-orange-900/30 ring-1 ring-orange-200/60 dark:ring-orange-800/50 text-[#F4511E] flex items-center justify-center mx-auto mb-2.5 shadow-xs">
-                      <Laptop className="w-5 h-5" />
-                    </div>
-                    <p className="text-[13px] font-bold text-slate-900 dark:text-white tracking-tight">
-                      Laptop
-                    </p>
-                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                      Select &amp; Drop
-                    </p>
-                  </div>
+                  {/* Local Detected Device Mini-Card */}
+                  {(() => {
+                    const LocalIcon =
+                      localDevice.type === 'desktop'
+                        ? Monitor
+                        : localDevice.type === 'smartphone'
+                          ? Smartphone
+                          : localDevice.type === 'tablet'
+                            ? Tablet
+                            : Laptop;
+                    return (
+                      <div className="flex-1 min-w-0 rounded-[22px] bg-white/95 dark:bg-slate-950/90 border border-orange-100/90 dark:border-slate-800 p-4 sm:p-5 shadow-[0_10px_26px_rgba(244,81,30,0.08)] text-center gentle-bob motion-reduce:animate-none">
+                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-50 to-orange-100/80 dark:from-orange-950/60 dark:to-orange-900/30 ring-1 ring-orange-200/60 dark:ring-orange-800/50 text-[#F4511E] flex items-center justify-center mx-auto mb-2.5 shadow-xs">
+                          <LocalIcon className="w-5 h-5" />
+                        </div>
+                        <p className="text-[13px] font-bold text-slate-900 dark:text-white tracking-tight truncate">
+                          {localDevice.label}
+                        </p>
+                        <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                          This Device
+                        </p>
+                      </div>
+                    );
+                  })()}
 
                   {/* Animated Transfer Bridge */}
                   <div className="flex flex-col items-center gap-1 px-1 shrink-0">
@@ -743,7 +780,7 @@ export default function QuickDropPage() {
                     <QuickDropFlightBridge animState="IDLE" />
                   </div>
 
-                  {/* Mobile Mini-Card */}
+                  {/* Target Device Mini-Card */}
                   <div
                     style={{ animationDelay: '0.8s' }}
                     className="flex-1 min-w-0 rounded-[22px] bg-white/95 dark:bg-slate-950/90 border border-purple-100/90 dark:border-slate-800 p-4 sm:p-5 shadow-[0_10px_26px_rgba(147,51,234,0.08)] text-center gentle-bob motion-reduce:animate-none"
@@ -751,8 +788,8 @@ export default function QuickDropPage() {
                     <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-purple-50 to-purple-100/80 dark:from-purple-950/60 dark:to-purple-900/30 ring-1 ring-purple-200/60 dark:ring-purple-800/50 text-purple-600 dark:text-purple-400 flex items-center justify-center mx-auto mb-2.5 shadow-xs">
                       <Smartphone className="w-5 h-5" />
                     </div>
-                    <p className="text-[13px] font-bold text-slate-900 dark:text-white tracking-tight">
-                      Phone
+                    <p className="text-[13px] font-bold text-slate-900 dark:text-white tracking-tight truncate">
+                      Target Device
                     </p>
                     <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
                       Scan &amp; Save

@@ -572,7 +572,7 @@ export default function QuickDropDeviceTransfer({
               <SenderIcon className="w-5 h-5" />
             </div>
             <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-              {senderDevice?.label || 'This Device'}
+              {senderDevice?.label || 'Unknown Device'}
             </p>
             <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
               Sender • {totalFiles} {totalFiles === 1 ? 'file' : 'files'}
@@ -624,7 +624,7 @@ export default function QuickDropDeviceTransfer({
                 )}
               </div>
               <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                {receiver.label || 'Connected Device'}
+                {receiver.label || 'Unknown Device'}
               </p>
               <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
                 {isCompleted
