@@ -686,14 +686,21 @@ export default function QuickDropPage() {
                 receiver={senderSession?.receiver || null}
                 status={sendStatus}
                 files={
-                  senderSession?.files ||
-                  selectedFiles.map((f, idx) => ({
-                    fileId: String(idx),
-                    name: f.name,
-                    size: f.size,
-                    mimeType: f.type,
-                    downloaded: false,
-                  }))
+                  senderSession?.files?.length
+                    ? senderSession.files
+                    : selectedFiles.map((f, idx) => {
+                        const uploadState = fileUploadStates[idx];
+                        return {
+                          fileId: String(idx),
+                          name: f.name,
+                          size: f.size,
+                          mimeType: f.type,
+                          rawFile: f,
+                          uploadStatus: uploadState?.status || 'pending',
+                          uploadProgress: uploadState?.progress ?? 0,
+                          downloaded: uploadState?.status === 'uploaded',
+                        };
+                      })
                 }
                 uploadProgress={uploadProgress}
                 code={senderSession?.code}

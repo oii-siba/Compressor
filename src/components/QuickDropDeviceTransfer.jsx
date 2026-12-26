@@ -49,6 +49,60 @@ function getFileIcon(name = '', mime = '') {
   return FileText;
 }
 
+function isImageFile(name = '', mime = '') {
+  return (
+    String(mime).startsWith('image/') ||
+    /\.(png|jpe?g|webp|avif|gif|bmp|svg)$/i.test(String(name))
+  );
+}
+
+function isPdfFile(name = '', mime = '') {
+  return String(mime) === 'application/pdf' || /\.pdf$/i.test(String(name));
+}
+
+function isArchiveFile(name = '', mime = '') {
+  return (
+    /zip|rar|tar|7z|gzip/i.test(String(mime)) ||
+    /\.(zip|gz|tar|rar|7z)$/i.test(String(name))
+  );
+}
+
+function FlyingFileCard({ file, thumbUrl }) {
+  const Icon = getFileIcon(file?.name, file?.mimeType);
+  const showThumb = Boolean(thumbUrl && isImageFile(file?.name, file?.mimeType));
+  const pdf = isPdfFile(file?.name, file?.mimeType);
+  const archive = isArchiveFile(file?.name, file?.mimeType);
+
+  return (
+    <>
+      {showThumb ? (
+        <img
+          src={thumbUrl}
+          alt={file?.name || 'File'}
+          className="w-5 h-5 rounded-md object-cover border border-orange-200/80 dark:border-orange-800/70 shrink-0"
+        />
+      ) : pdf ? (
+        <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-red-50 dark:bg-red-950/60 border border-red-200/80 dark:border-red-800/60 text-[8px] font-extrabold text-red-600 dark:text-red-300 shrink-0">
+          PDF
+        </span>
+      ) : archive ? (
+        <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-purple-50 dark:bg-purple-950/60 border border-purple-200/80 dark:border-purple-800/60 text-purple-600 dark:text-purple-300 shrink-0">
+          <FileArchive className="w-3 h-3" />
+        </span>
+      ) : (
+        <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-orange-50 dark:bg-orange-950/60 border border-orange-200/80 dark:border-orange-800/60 text-[#F4511E] shrink-0">
+          <Icon className="w-3 h-3" />
+        </span>
+      )}
+      {file?.name && (
+        <span className="text-[10px] font-semibold text-slate-800 dark:text-slate-100 truncate max-w-[74px]">
+          {file.name}
+        </span>
+      )}
+    </>
+  );
+}
+
 export function QuickDropFlightBridge({
   animState = 'IDLE', // 'IDLE' | 'CONNECTING' | 'SENDING' | 'RECEIVING' | 'COMPLETED' | 'ERROR'
   uploadProgress = 0,
@@ -61,11 +115,27 @@ export function QuickDropFlightBridge({
   progressRef.current = uploadProgress;
 
   const [flightPos, setFlightPos] = useState(null);
+  const [thumbUrl, setThumbUrl] = useState('');
 
-  const ActiveFileIcon = useMemo(
-    () => getFileIcon(activeFile?.name, activeFile?.mimeType),
-    [activeFile?.name, activeFile?.mimeType]
-  );
+  useEffect(() => {
+    const raw = activeFile?.rawFile;
+    if (!raw || !isImageFile(activeFile?.name, activeFile?.mimeType)) {
+      setThumbUrl('');
+      return undefined;
+    }
+    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      return undefined;
+    }
+    const url = URL.createObjectURL(raw);
+    setThumbUrl(url);
+    return () => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore revoke errors
+      }
+    };
+  }, [activeFile?.rawFile, activeFile?.name, activeFile?.mimeType]);
 
   useEffect(() => {
     const isFlying = animState === 'SENDING' || animState === 'RECEIVING';
@@ -116,28 +186,39 @@ export function QuickDropFlightBridge({
 
       // Synchronize with real uploadProgress while keeping gentle forward flight motion
       if (animState === 'RECEIVING') {
-        smoothedT += (0.94 - smoothedT) * 0.12;
+        smoothedT += (0.94 - smoothedT) * 0.14;
       } else if (realRatio > 0.02) {
         const targetT = Math.max(0.06, Math.min(0.96, realRatio));
-        smoothedT += (targetT - smoothedT) * 0.14;
+        smoothedT += (targetT - smoothedT) * 0.16;
       } else {
-        // Gentle early-flight hover near start until bytes begin flowing
-        smoothedT = 0.12 + 0.06 * Math.sin(elapsed * 0.004);
+        smoothedT = 0.1 + 0.05 * Math.sin(elapsed * 0.004);
       }
 
-      // Bird-like wing-beat flutter & tilt
-      const flutter = Math.sin(elapsed * 0.013);
-      const wingTilt = flutter * 6;
-      const hSample = samplePath(hPathRef.current, smoothedT, flutter * 2.6, 0);
-      const vSample = samplePath(vPathRef.current, smoothedT, 0, flutter * 2.4);
+      // Bird-like wing-beat flutter & direction-based tilt
+      const flutter = Math.sin(elapsed * 0.011);
+      const wingTilt = flutter * 4.5;
+      const hSample = samplePath(hPathRef.current, smoothedT, flutter * 2.2, 0);
+      const vSample = samplePath(vPathRef.current, smoothedT, 0, flutter * 2.0);
 
-      const trail = [0.09, 0.18]
+      const trail = [0.08, 0.16, 0.24]
         .map((offset, idx) => {
           const tt = smoothedT - offset;
           if (tt <= 0.02) return null;
-          const hs = samplePath(hPathRef.current, tt, Math.sin(elapsed * 0.013 - (idx + 1) * 0.7) * 1.8, 0);
-          const vs = samplePath(vPathRef.current, tt, 0, Math.sin(elapsed * 0.013 - (idx + 1) * 0.7) * 1.6);
-          return { hs, vs, opacity: idx === 0 ? 0.45 : 0.22, scale: idx === 0 ? 0.9 : 0.65 };
+          const hs = samplePath(
+            hPathRef.current,
+            tt,
+            Math.sin(elapsed * 0.011 - (idx + 1) * 0.65) * 1.6,
+            0
+          );
+          const vs = samplePath(
+            vPathRef.current,
+            tt,
+            0,
+            Math.sin(elapsed * 0.011 - (idx + 1) * 0.65) * 1.5
+          );
+          const opacities = [0.48, 0.28, 0.14];
+          const scales = [0.95, 0.72, 0.52];
+          return { hs, vs, opacity: opacities[idx], scale: scales[idx] };
         })
         .filter(Boolean);
 
@@ -147,7 +228,7 @@ export function QuickDropFlightBridge({
         hAngle: (hSample?.angle ?? 0) * 0.45 + wingTilt,
         vx: vSample?.x ?? 28,
         vy: vSample?.y ?? 34,
-        vAngle: wingTilt * 0.8,
+        vAngle: wingTilt * 0.7,
         trail,
       });
 
@@ -175,7 +256,7 @@ export function QuickDropFlightBridge({
         : '';
 
   const pathOpacity =
-    animState === 'ERROR' ? 0.45 : animState === 'IDLE' ? 0.55 : 0.92;
+    animState === 'ERROR' ? 0.45 : animState === 'IDLE' ? 0.65 : 0.95;
 
   return (
     <div className="relative flex flex-col items-center justify-center py-1 sm:py-0 w-24 sm:w-28 shrink-0">
@@ -192,14 +273,25 @@ export function QuickDropFlightBridge({
             <stop offset="100%" stopColor="#9333ea" />
           </linearGradient>
         </defs>
+        {/* Soft static dotted guide */}
         <path
-          ref={hPathRef}
-          d="M 6 32 Q 34 10, 60 26 T 114 22"
+          d="M 4 32 C 32 8, 86 44, 116 20"
           fill="none"
           stroke={strokeUrl}
-          strokeWidth={animState === 'COMPLETED' ? '2.5' : '2.4'}
+          strokeWidth="2.4"
           strokeLinecap="round"
-          strokeDasharray={animState === 'COMPLETED' ? 'none' : '1 7'}
+          strokeDasharray="0.1 9"
+          style={{ opacity: 0.22 }}
+        />
+        {/* Sequentially flowing gradient dots */}
+        <path
+          ref={hPathRef}
+          d="M 4 32 C 32 8, 86 44, 116 20"
+          fill="none"
+          stroke={strokeUrl}
+          strokeWidth={animState === 'COMPLETED' ? '2.5' : '2.8'}
+          strokeLinecap="round"
+          strokeDasharray={animState === 'COMPLETED' ? 'none' : '0.1 9'}
           className={dashClass}
           style={{ opacity: pathOpacity }}
         />
@@ -226,13 +318,22 @@ export function QuickDropFlightBridge({
         aria-hidden="true"
       >
         <path
-          ref={vPathRef}
-          d="M 28 4 Q 44 20, 28 34 T 28 60"
+          d="M 28 4 C 46 22, 10 42, 28 60"
           fill="none"
           stroke={strokeUrl}
           strokeWidth="2.4"
           strokeLinecap="round"
-          strokeDasharray={animState === 'COMPLETED' ? 'none' : '1 7'}
+          strokeDasharray="0.1 9"
+          style={{ opacity: 0.22 }}
+        />
+        <path
+          ref={vPathRef}
+          d="M 28 4 C 46 22, 10 42, 28 60"
+          fill="none"
+          stroke={strokeUrl}
+          strokeWidth={animState === 'COMPLETED' ? '2.5' : '2.8'}
+          strokeLinecap="round"
+          strokeDasharray={animState === 'COMPLETED' ? 'none' : '0.1 9'}
           className={dashClass}
           style={{ opacity: pathOpacity }}
         />
@@ -252,38 +353,28 @@ export function QuickDropFlightBridge({
         )}
       </svg>
 
-      {/* Flying File Badge following the curved path */}
+      {/* Flying File Representation following the curved path */}
       {(animState === 'SENDING' || animState === 'RECEIVING') && flightPos && (
         <>
           <div
-            className="hidden sm:flex absolute items-center gap-1 rounded-xl bg-white dark:bg-slate-900 border border-orange-200 dark:border-orange-800/70 px-2 py-1 shadow-[0_8px_20px_rgba(244,81,30,0.24)] max-w-[116px] pointer-events-none"
+            className="hidden sm:flex absolute items-center gap-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-orange-200/90 dark:border-orange-800/70 px-2 py-1 shadow-[0_10px_24px_rgba(244,81,30,0.24)] max-w-[122px] pointer-events-none"
             style={{
               left: `${(flightPos.hx / 120) * 100}%`,
               top: `${(flightPos.hy / 52) * 100}%`,
               transform: `translate(-50%, -50%) rotate(${flightPos.hAngle.toFixed(1)}deg)`,
             }}
           >
-            <ActiveFileIcon className="w-3.5 h-3.5 text-[#F4511E] shrink-0" />
-            {activeFile?.name && (
-              <span className="text-[10px] font-semibold text-slate-800 dark:text-slate-100 truncate">
-                {activeFile.name}
-              </span>
-            )}
+            <FlyingFileCard file={activeFile} thumbUrl={thumbUrl} />
           </div>
           <div
-            className="sm:hidden absolute flex items-center gap-1 rounded-xl bg-white dark:bg-slate-900 border border-orange-200 dark:border-orange-800/70 px-2 py-1 shadow-[0_8px_20px_rgba(244,81,30,0.24)] max-w-[130px] pointer-events-none"
+            className="sm:hidden absolute flex items-center gap-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-orange-200/90 dark:border-orange-800/70 px-2 py-1 shadow-[0_10px_24px_rgba(244,81,30,0.24)] max-w-[132px] pointer-events-none"
             style={{
               left: `${(flightPos.vx / 56) * 100}%`,
               top: `${(flightPos.vy / 64) * 100}%`,
               transform: `translate(-50%, -50%) rotate(${flightPos.vAngle.toFixed(1)}deg)`,
             }}
           >
-            <ActiveFileIcon className="w-3.5 h-3.5 text-[#F4511E] shrink-0" />
-            {activeFile?.name && (
-              <span className="text-[10px] font-semibold text-slate-800 dark:text-slate-100 truncate">
-                {activeFile.name}
-              </span>
-            )}
+            <FlyingFileCard file={activeFile} thumbUrl={thumbUrl} />
           </div>
         </>
       )}
@@ -370,8 +461,13 @@ export default function QuickDropDeviceTransfer({
   const totalFiles = files.length;
   const downloadedFiles = files.filter((f) => f.downloaded);
   const transferredCount = isCompleted ? totalFiles : downloadedFiles.length;
+  const uploadingFile = files.find((f) => f.uploadStatus === 'uploading');
   const activeFile =
-    files.find((f) => !f.downloaded) || files[0] || null;
+    uploadingFile || files.find((f) => !f.downloaded) || files[0] || null;
+  const activeFlightProgress =
+    uploadingFile && typeof uploadingFile.uploadProgress === 'number'
+      ? uploadingFile.uploadProgress
+      : uploadProgress;
 
   return (
     <div className="relative">
@@ -436,7 +532,7 @@ export default function QuickDropDeviceTransfer({
           {/* Center Curved Bird-Flight Transfer Path */}
           <QuickDropFlightBridge
             animState={animState}
-            uploadProgress={uploadProgress}
+            uploadProgress={activeFlightProgress}
             activeFile={activeFile}
           />
 
