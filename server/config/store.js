@@ -161,37 +161,95 @@ function writeLocalDb(data) {
   }
 }
 
+function sanitizeMongoError(err) {
+  const raw = String(err?.message || 'MongoDB connection failed');
+  // Never expose connection strings or credentials in error messages
+  return raw.replace(/mongodb(\+srv)?:\/\/[^\s@]+@/gi, 'mongodb$1://***@').slice(0, 220);
+}
+
+function attachMongoListeners() {
+  if (globalThis.__compressorMongoListenersAttached) return;
+  globalThis.__compressorMongoListenersAttached = true;
+
+  mongoose.connection.on('connected', () => {
+    usingMongo = true;
+    mongoError = null;
+  });
+
+  mongoose.connection.on('disconnected', () => {
+    usingMongo = false;
+    globalThis.__compressorMongoPromise = null;
+  });
+
+  mongoose.connection.on('error', (err) => {
+    usingMongo = false;
+    mongoError = sanitizeMongoError(err);
+    if (mongoose.connection.readyState !== 1) {
+      globalThis.__compressorMongoPromise = null;
+    }
+  });
+}
+
 export async function ensureMongoConnected() {
-  const uri = process.env.MONGODB_URI;
+  const rawUri = process.env.MONGODB_URI;
+  const uri = rawUri ? rawUri.trim().replace(/^["']|["']$/g, '') : '';
   if (!uri) {
     usingMongo = false;
     mongoError = 'MONGODB_URI not configured';
     return false;
   }
+
+  attachMongoListeners();
+
   if (mongoose.connection.readyState === 1) {
     usingMongo = true;
     mongoError = null;
     return true;
   }
+
+  // Clear stale resolved/rejected promise if socket is disconnected
+  if (mongoose.connection.readyState === 0 || mongoose.connection.readyState === 3) {
+    globalThis.__compressorMongoPromise = null;
+  }
+
   if (!globalThis.__compressorMongoPromise) {
-    globalThis.__compressorMongoPromise = mongoose
-      .connect(uri, {
-        serverSelectionTimeoutMS: 8000,
-        connectTimeoutMS: 8000,
-      })
-      .then(() => {
-        usingMongo = true;
-        mongoError = null;
-        console.log('Connected to MongoDB');
-        return true;
-      })
-      .catch((err) => {
-        usingMongo = false;
-        mongoError = err?.message || 'MongoDB connection failed';
-        globalThis.__compressorMongoPromise = null;
-        console.warn('MongoDB unavailable:', mongoError);
-        return false;
-      });
+    const connectWithRetry = async () => {
+      const opts = {
+        serverSelectionTimeoutMS: 10000,
+        connectTimeoutMS: 10000,
+        socketTimeoutMS: 45000,
+        maxPoolSize: 10,
+        minPoolSize: 0,
+        heartbeatFrequencyMS: 10000,
+      };
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        try {
+          if (mongoose.connection.readyState === 1) {
+            usingMongo = true;
+            mongoError = null;
+            return true;
+          }
+          await mongoose.connect(uri, opts);
+          usingMongo = true;
+          mongoError = null;
+          console.log('Connected to MongoDB');
+          return true;
+        } catch (err) {
+          usingMongo = false;
+          mongoError = sanitizeMongoError(err);
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 500));
+          } else {
+            globalThis.__compressorMongoPromise = null;
+            console.warn('MongoDB unavailable:', mongoError);
+            return false;
+          }
+        }
+      }
+      return false;
+    };
+
+    globalThis.__compressorMongoPromise = connectWithRetry();
   }
   return globalThis.__compressorMongoPromise;
 }

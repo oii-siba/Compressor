@@ -109,7 +109,7 @@ function checkRateLimit(req) {
   };
 }
 
-function sanitizeDeviceInfo(raw, fallbackLabel = 'Connected Device') {
+function sanitizeDeviceInfo(raw, fallbackLabel = 'Unknown Device') {
   if (!raw || typeof raw !== 'object') return null;
   const allowedTypes = new Set(['laptop', 'desktop', 'smartphone', 'tablet']);
   const rawType = String(raw.type || '').toLowerCase();
@@ -118,9 +118,15 @@ function sanitizeDeviceInfo(raw, fallbackLabel = 'Connected Device') {
     .replace(/[<>]/g, '')
     .trim()
     .slice(0, 48);
+  const rawName = typeof raw.name === 'string' ? raw.name : '';
+  const name = rawName
+    .replace(/[<>]/g, '')
+    .trim()
+    .slice(0, 48);
   return {
     type,
     label: label || fallbackLabel,
+    name: name || (label && label !== 'Unknown Device' ? `My ${label}` : 'My Device'),
   };
 }
 
@@ -278,6 +284,7 @@ async function requireSharedStorageOnVercel(req, res, next) {
         : 'QuickDrop shared MongoDB storage is not configured (missing MONGODB_URI).',
       storageBackend: 'unavailable',
       dbMode: dbStatus.mode,
+      detail: dbStatus.detail || null,
     });
   }
   return next();
@@ -289,6 +296,7 @@ router.get('/capabilities', async (_req, res) => {
   if (isVercel) {
     await ensureMongoConnected();
   }
+  const dbStatus = getDbStatus();
   const shared = isMongoSharedStore() || !isVercel;
   const mongoConfigured = Boolean(process.env.MONGODB_URI);
   return res.json({
@@ -308,7 +316,7 @@ router.get('/capabilities', async (_req, res) => {
     ...(isVercel && !isMongoSharedStore()
       ? {
           note: mongoConfigured
-            ? 'MONGODB_URI is set, but MongoDB connection failed. Check Atlas IP allowlist (0.0.0.0/0) and credentials.'
+            ? `MONGODB_URI is set, but MongoDB connection failed (${dbStatus.detail || 'check Atlas IP allowlist 0.0.0.0/0 and credentials'}).`
             : 'MONGODB_URI is not configured in Vercel environment variables.',
         }
       : {}),
@@ -711,11 +719,34 @@ router.post('/sessions/:sessionId/heartbeat', async (req, res) => {
     return res.status(410).json({ error: 'Session is no longer active.' });
   }
   if (session.receiver) {
+    const updatedDevice = parseDeviceField(req.body?.receiverDevice, session.receiver.label || 'Unknown Device');
+    if (updatedDevice) {
+      session.receiver.type = updatedDevice.type;
+      session.receiver.label = updatedDevice.label;
+      session.receiver.name = updatedDevice.name;
+    }
     session.receiver.connected = true;
     session.receiver.lastSeenAt = Date.now();
     await saveQuickDropSessionRecord(session);
   }
   return res.json({ ok: true, status: session.status });
+});
+
+router.post('/sessions/:sessionId/device', async (req, res) => {
+  const session = await getQuickDropSessionById(req.params.sessionId);
+  const token = String(req.body?.token || req.headers['x-sender-token'] || '');
+  if (!session || !timingSafeEqualStr(session.senderToken, token)) {
+    return res.status(403).json({ error: 'Unauthorized device update.' });
+  }
+  if (Date.now() >= session.expiresAt || session.status === 'expired' || session.status === 'cancelled') {
+    return res.status(410).json({ error: 'Session is no longer active.' });
+  }
+  const updatedSender = parseDeviceField(req.body?.senderDevice, session.senderDevice?.label || 'Unknown Device');
+  if (updatedSender) {
+    session.senderDevice = updatedSender;
+    await saveQuickDropSessionRecord(session);
+  }
+  return res.json({ ok: true, senderDevice: session.senderDevice });
 });
 
 router.post('/sessions/:sessionId/disconnect', async (req, res) => {
