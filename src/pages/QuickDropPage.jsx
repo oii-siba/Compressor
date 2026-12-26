@@ -296,24 +296,42 @@ export default function QuickDropPage() {
     tick();
     const timerId = setInterval(tick, 1000);
 
+    let effectCancelled = false;
     const pollId = setInterval(async () => {
+      if (effectCancelled || uploadAbortRef.current) return;
       try {
         const st = await getQuickDropStatus(senderSession.sessionId, senderSession.senderToken);
-        setSendStatus((prevStatus) =>
-          prevStatus === 'failed' && st.status === 'sending' ? 'failed' : st.status
-        );
-        setSenderSession((prev) =>
-          prev
-            ? {
-                ...prev,
-                files: st.files,
-                status: st.status,
-                receiver: st.receiver || null,
-                senderDevice: st.senderDevice || prev.senderDevice,
-              }
-            : prev
-        );
-        if (['expired', 'cancelled', 'completed'].includes(st.status)) {
+        if (effectCancelled || uploadAbortRef.current) return;
+
+        const completedStates = new Set(['transfer_completed', 'receiver_downloaded', 'completed']);
+        setSendStatus((prevStatus) => {
+          if (prevStatus === 'failed' && st.status === 'sending') return 'failed';
+          if (
+            completedStates.has(prevStatus) &&
+            !completedStates.has(st.status) &&
+            st.status !== 'expired' &&
+            st.status !== 'cancelled'
+          ) {
+            return prevStatus;
+          }
+          return st.status;
+        });
+        setSenderSession((prev) => {
+          if (!prev) return prev;
+          const keepCompleted =
+            completedStates.has(prev.status) &&
+            !completedStates.has(st.status) &&
+            st.status !== 'expired' &&
+            st.status !== 'cancelled';
+          return {
+            ...prev,
+            files: keepCompleted && prev.files?.length ? prev.files : st.files,
+            status: keepCompleted ? prev.status : st.status,
+            receiver: st.receiver || null,
+            senderDevice: st.senderDevice || prev.senderDevice,
+          };
+        });
+        if (['expired', 'cancelled', 'completed', 'receiver_downloaded'].includes(st.status)) {
           clearInterval(pollId);
         }
       } catch {
@@ -322,6 +340,7 @@ export default function QuickDropPage() {
     }, 2500);
 
     return () => {
+      effectCancelled = true;
       clearInterval(timerId);
       clearInterval(pollId);
     };
@@ -1151,8 +1170,17 @@ export default function QuickDropPage() {
                   <div className="space-y-3 rounded-2xl bg-orange-50/70 dark:bg-orange-950/20 border border-orange-200/70 dark:border-orange-900/50 p-4 text-left">
                     <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200">
                       <span>
-                        Sending {fileUploadStates.filter((f) => f.status === 'uploaded').length + 1} of{' '}
-                        {selectedFiles.length} to {senderSession.receiver?.label || 'receiver'}...
+                        {(() => {
+                          const uploadingIdx = fileUploadStates.findIndex((f) => f.status === 'uploading');
+                          const uploadedCount = fileUploadStates.filter((f) => f.status === 'uploaded').length;
+                          const currentNum =
+                            uploadingIdx >= 0
+                              ? uploadingIdx + 1
+                              : Math.min(selectedFiles.length, uploadedCount + 1);
+                          return `Sending ${currentNum} of ${selectedFiles.length} to ${
+                            senderSession.receiver?.label || 'receiver'
+                          }...`;
+                        })()}
                       </span>
                       <span className="tabular-nums text-[#F4511E]">{uploadProgress}%</span>
                     </div>
