@@ -19,6 +19,7 @@ import {
   LogOut,
   Monitor,
   Music,
+  Pencil,
   Plus,
   QrCode,
   RefreshCw,
@@ -48,12 +49,15 @@ import {
   getQuickDropFileUrl,
   getQuickDropStatus,
   getQuickDropZipUrl,
+  getSavedDeviceName,
   markQuickDropReceiverReady,
   parseQuickDropInput,
   requestQuickDropTransfer,
   resolveQuickDropSession,
   respondToQuickDropRequest,
   sendQuickDropHeartbeat,
+  setSavedDeviceName,
+  updateQuickDropSenderDevice,
   uploadQuickDropFiles,
 } from '../services/quickdrop';
 
@@ -162,7 +166,11 @@ export default function QuickDropPage() {
   const [receiverSession, setReceiverSession] = useState(null);
   const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
-  const localDevice = useMemo(() => detectDeviceInfo(), []);
+  const [localDevice, setLocalDevice] = useState(() => detectDeviceInfo());
+  const localDeviceRef = useRef(localDevice);
+  localDeviceRef.current = localDevice;
+  const [editingDeviceName, setEditingDeviceName] = useState(false);
+  const [deviceNameDraft, setDeviceNameDraft] = useState(() => getSavedDeviceName());
   const [openFaq, setOpenFaq] = useState(() => {
     try {
       const saved = localStorage.getItem('quickdrop_faq_open_index_v1');
@@ -326,7 +334,7 @@ export default function QuickDropPage() {
     if (!sid || !token) return undefined;
 
     const hbId = setInterval(async () => {
-      sendQuickDropHeartbeat(sid, token);
+      sendQuickDropHeartbeat(sid, token, localDeviceRef.current);
       try {
         const st = await getQuickDropStatus(sid, token);
         setReceiveError('');
@@ -614,6 +622,22 @@ export default function QuickDropPage() {
     setQrDataUrl('');
   };
 
+  const handleSaveDeviceName = (e) => {
+    e?.preventDefault?.();
+    setSavedDeviceName(deviceNameDraft);
+    const updated = detectDeviceInfo();
+    setLocalDevice(updated);
+    setDeviceNameDraft(getSavedDeviceName());
+    setEditingDeviceName(false);
+    if (senderSession?.sessionId && senderSession?.senderToken) {
+      setSenderSession((prev) => (prev ? { ...prev, senderDevice: updated } : prev));
+      updateQuickDropSenderDevice(senderSession.sessionId, senderSession.senderToken, updated);
+    }
+    if (receiverSession?.sessionId && receiverSession?.downloadToken) {
+      sendQuickDropHeartbeat(receiverSession.sessionId, receiverSession.downloadToken, updated);
+    }
+  };
+
   const handleCopy = async (text, type) => {
     if (!text) return;
     try {
@@ -677,6 +701,55 @@ export default function QuickDropPage() {
                 <QrCode className="w-4 h-4 text-[#F4511E]" />
                 <span>Receive Files</span>
               </button>
+            </div>
+
+            {/* Compact Custom Device Name Control */}
+            <div className="pt-1 flex flex-wrap items-center justify-center lg:justify-start gap-2">
+              {!editingDeviceName ? (
+                <div className="inline-flex items-center gap-2 rounded-full bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 px-3 py-1 text-[11.5px] text-slate-600 dark:text-slate-300 shadow-2xs">
+                  <span className="truncate max-w-[230px]">
+                    Device: <strong className="text-slate-900 dark:text-white">{localDevice.name}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeviceNameDraft(getSavedDeviceName() || localDevice.name);
+                      setEditingDeviceName(true);
+                    }}
+                    className="inline-flex items-center gap-1 text-[#F4511E] hover:underline font-semibold shrink-0"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>Rename</span>
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleSaveDeviceName}
+                  className="inline-flex flex-wrap items-center gap-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-orange-200 dark:border-slate-700 px-2.5 py-1.5 shadow-sm"
+                >
+                  <input
+                    type="text"
+                    value={deviceNameDraft}
+                    onChange={(e) => setDeviceNameDraft(e.target.value)}
+                    placeholder={`My ${localDevice.label}`}
+                    maxLength={48}
+                    className="w-44 sm:w-52 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#F4511E]"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[#F4511E] text-white px-2.5 py-1 text-[11px] font-semibold hover:brightness-105"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingDeviceName(false)}
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300"
+                  >
+                    Cancel
+                  </button>
+                </form>
+              )}
             </div>
           </div>
 
@@ -764,7 +837,10 @@ export default function QuickDropPage() {
                         <p className="text-[13px] font-bold text-slate-900 dark:text-white tracking-tight truncate">
                           {localDevice.label}
                         </p>
-                        <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                        <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate mt-0.5">
+                          {localDevice.name}
+                        </p>
+                        <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
                           This Device
                         </p>
                       </div>

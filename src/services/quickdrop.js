@@ -1,12 +1,55 @@
 // In-memory handoff for passing processed files from Compressor/Converter into QuickDrop
 let pendingQuickDropTransferFiles = [];
 
+const DEVICE_NAME_STORAGE_KEY = 'quickdrop_device_name_v1';
+
+export function getSavedDeviceName() {
+  if (typeof localStorage === 'undefined') return '';
+  try {
+    return String(localStorage.getItem(DEVICE_NAME_STORAGE_KEY) || '')
+      .replace(/[<>]/g, '')
+      .trim()
+      .slice(0, 48);
+  } catch {
+    return '';
+  }
+}
+
+export function setSavedDeviceName(name = '') {
+  const cleaned = String(name || '')
+    .replace(/[<>]/g, '')
+    .trim()
+    .slice(0, 48);
+  if (typeof localStorage !== 'undefined') {
+    try {
+      if (cleaned) {
+        localStorage.setItem(DEVICE_NAME_STORAGE_KEY, cleaned);
+      } else {
+        localStorage.removeItem(DEVICE_NAME_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return cleaned;
+}
+
+function buildDevicePayload(type, label, customName) {
+  const defaultName = label && label !== 'Unknown Device' ? `My ${label}` : 'My Device';
+  return {
+    type,
+    label,
+    name: customName || defaultName,
+  };
+}
+
 export function detectDeviceInfo(env) {
   const nav = env?.navigator ?? (typeof navigator !== 'undefined' ? navigator : null);
   const win = env?.window ?? (typeof window !== 'undefined' ? window : null);
+  const customName = env ? String(env.customName || '').trim().slice(0, 48) : getSavedDeviceName();
 
   if (!nav) {
-    return { type: 'laptop', label: 'Unknown Device' };
+    return buildDevicePayload('laptop', 'Unknown Device', customName);
   }
 
   const ua = String(nav.userAgent || '');
@@ -19,10 +62,10 @@ export function detectDeviceInfo(env) {
 
   // 1. Apple mobile/tablet first (must run before Android/Mac checks; iPadOS 13+ may report Macintosh)
   if (/iPhone/i.test(ua)) {
-    return { type: 'smartphone', label: 'iPhone' };
+    return buildDevicePayload('smartphone', 'iPhone', customName);
   }
   if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && isTouch) || (platformHint === 'macos' && isTouch)) {
-    return { type: 'tablet', label: 'iPad' };
+    return buildDevicePayload('tablet', 'iPad', customName);
   }
 
   // 2. Android Phone vs Android Tablet
@@ -32,41 +75,44 @@ export function detectDeviceInfo(env) {
       /Mobile/i.test(ua) ||
       (uaData?.mobile !== false && width < 768);
     if (isAndroidPhone) {
-      return { type: 'smartphone', label: 'Android Phone' };
+      return buildDevicePayload('smartphone', 'Android Phone', customName);
     }
-    return { type: 'tablet', label: 'Android Tablet' };
+    return buildDevicePayload('tablet', 'Android Tablet', customName);
   }
 
   // 3. Other mobile phones
   if (/Mobile|Windows Phone/i.test(ua) || uaData?.mobile === true) {
-    return { type: 'smartphone', label: 'Mobile Phone' };
+    return buildDevicePayload('smartphone', 'Mobile Phone', customName);
   }
 
   // 4. macOS / MacBook
   if (/Macintosh|Mac OS X/i.test(ua) || platformHint === 'macos') {
-    return {
-      type: width >= 1600 ? 'desktop' : 'laptop',
-      label: width >= 1600 ? 'Mac Desktop' : 'MacBook',
-    };
+    return buildDevicePayload(
+      width >= 1600 ? 'desktop' : 'laptop',
+      width >= 1600 ? 'Mac Desktop' : 'MacBook',
+      customName
+    );
   }
 
   // 5. Windows Desktop / Laptop
   if (/Windows/i.test(ua) || platformHint === 'windows') {
-    return {
-      type: width >= 1440 ? 'desktop' : 'laptop',
-      label: width >= 1440 ? 'Windows Desktop' : 'Windows Laptop',
-    };
+    return buildDevicePayload(
+      width >= 1440 ? 'desktop' : 'laptop',
+      width >= 1440 ? 'Windows Desktop' : 'Windows Laptop',
+      customName
+    );
   }
 
   // 6. Linux Desktop / Laptop
   if (/Linux|X11|CrOS/i.test(ua) || platformHint === 'linux' || platformHint === 'chrome os') {
-    return {
-      type: width >= 1440 ? 'desktop' : 'laptop',
-      label: width >= 1440 ? 'Linux Desktop' : 'Linux Laptop',
-    };
+    return buildDevicePayload(
+      width >= 1440 ? 'desktop' : 'laptop',
+      width >= 1440 ? 'Linux Desktop' : 'Linux Laptop',
+      customName
+    );
   }
 
-  return { type: width >= 1440 ? 'desktop' : 'laptop', label: 'Unknown Device' };
+  return buildDevicePayload(width >= 1440 ? 'desktop' : 'laptop', 'Unknown Device', customName);
 }
 
 export function setPendingQuickDropFiles(files = []) {
@@ -430,12 +476,24 @@ export async function resolveQuickDropSession({ code, sessionId, token }) {
   }
 }
 
-export async function sendQuickDropHeartbeat(sessionId, token) {
+export async function sendQuickDropHeartbeat(sessionId, token, receiverDevice) {
   if (!sessionId || !token) return;
   await fetch(`/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/heartbeat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({
+      token,
+      ...(receiverDevice ? { receiverDevice } : {}),
+    }),
+  }).catch(() => {});
+}
+
+export async function updateQuickDropSenderDevice(sessionId, senderToken, senderDevice) {
+  if (!sessionId || !senderToken || !senderDevice) return;
+  await fetch(`/api/quickdrop/sessions/${encodeURIComponent(sessionId)}/device`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: senderToken, senderDevice }),
   }).catch(() => {});
 }
 
