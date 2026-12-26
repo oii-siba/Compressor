@@ -103,16 +103,60 @@ function FlyingFileCard({ file, thumbUrl }) {
   );
 }
 
+const H_CURVE = {
+  p0: { x: 4, y: 32 },
+  p1: { x: 32, y: 8 },
+  p2: { x: 86, y: 44 },
+  p3: { x: 116, y: 20 },
+};
+
+const V_CURVE = {
+  p0: { x: 28, y: 4 },
+  p1: { x: 46, y: 22 },
+  p2: { x: 10, y: 42 },
+  p3: { x: 28, y: 60 },
+};
+
+function evalCubicBezier(curve, t) {
+  const u = 1 - t;
+  const tt = t * t;
+  const uu = u * u;
+  const uuu = uu * u;
+  const ttt = tt * t;
+
+  const x =
+    uuu * curve.p0.x +
+    3 * uu * t * curve.p1.x +
+    3 * u * tt * curve.p2.x +
+    ttt * curve.p3.x;
+  const y =
+    uuu * curve.p0.y +
+    3 * uu * t * curve.p1.y +
+    3 * u * tt * curve.p2.y +
+    ttt * curve.p3.y;
+
+  const dx =
+    3 * uu * (curve.p1.x - curve.p0.x) +
+    6 * u * t * (curve.p2.x - curve.p1.x) +
+    3 * tt * (curve.p3.x - curve.p2.x);
+  const dy =
+    3 * uu * (curve.p1.y - curve.p0.y) +
+    6 * u * t * (curve.p2.y - curve.p1.y) +
+    3 * tt * (curve.p3.y - curve.p2.y);
+
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  return { x, y, angle };
+}
+
 export function QuickDropFlightBridge({
   animState = 'IDLE', // 'IDLE' | 'CONNECTING' | 'SENDING' | 'RECEIVING' | 'COMPLETED' | 'ERROR'
   uploadProgress = 0,
   activeFile = null,
 }) {
   const gradId = useId();
-  const hPathRef = useRef(null);
-  const vPathRef = useRef(null);
   const progressRef = useRef(uploadProgress);
   progressRef.current = uploadProgress;
+  const activeFileKey = `${activeFile?.fileId || ''}:${activeFile?.name || ''}`;
 
   const [flightPos, setFlightPos] = useState(null);
   const [thumbUrl, setThumbUrl] = useState('');
@@ -149,86 +193,92 @@ export function QuickDropFlightBridge({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (prefersReducedMotion) {
+      const ratio = Math.max(0.08, Math.min(0.92, (progressRef.current || 50) / 100));
+      const hPt = evalCubicBezier(H_CURVE, ratio);
+      const vPt = evalCubicBezier(V_CURVE, ratio);
       setFlightPos({
-        hx: 60,
-        hy: 26,
+        hx: hPt.x,
+        hy: hPt.y,
         hAngle: 0,
-        vx: 28,
-        vy: 34,
+        vx: vPt.x,
+        vy: vPt.y,
         vAngle: 0,
+        opacity: 1,
+        scale: 1,
         trail: [],
       });
       return undefined;
     }
 
     let rafId = 0;
-    let smoothedT = Math.max(0.05, Math.min(0.95, (progressRef.current || 0) / 100));
-    const startTime = performance.now();
-
-    const samplePath = (pathEl, t, flutterY, flutterX) => {
-      if (!pathEl || typeof pathEl.getTotalLength !== 'function') return null;
-      const len = pathEl.getTotalLength();
-      if (!len) return null;
-      const clampedT = Math.max(0.02, Math.min(0.98, t));
-      const pt = pathEl.getPointAtLength(clampedT * len);
-      const ahead = pathEl.getPointAtLength(Math.min(len, clampedT * len + 3));
-      const angle = (Math.atan2(ahead.y - pt.y, ahead.x - pt.x) * 180) / Math.PI;
-      return {
-        x: pt.x + flutterX,
-        y: pt.y + flutterY,
-        angle,
-      };
-    };
+    let t = 0.04; // Always start from the Laptop side
+    let lastTime = performance.now();
+    const startTime = lastTime;
 
     const tick = (now) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
       const elapsed = now - startTime;
       const realRatio = Math.max(0, Math.min(1, (progressRef.current || 0) / 100));
 
-      // Synchronize with real uploadProgress while keeping gentle forward flight motion
       if (animState === 'RECEIVING') {
-        smoothedT += (0.94 - smoothedT) * 0.14;
-      } else if (realRatio > 0.02) {
-        const targetT = Math.max(0.06, Math.min(0.96, realRatio));
-        smoothedT += (targetT - smoothedT) * 0.16;
+        t = Math.min(0.98, t + dt * 1.15);
       } else {
-        smoothedT = 0.1 + 0.05 * Math.sin(elapsed * 0.004);
+        // Continuous bird flight from Laptop (0.04) -> Phone (0.98)
+        // Never freezes in the middle even if uploadProgress pauses between chunks
+        const minSpeed = 0.68; // ~1.4s full flight
+        const catchup = realRatio > t ? (realRatio - t) * 2.2 : 0;
+        t += dt * (minSpeed + catchup);
+        if (t > 1.04) {
+          // Loop smoothly from Laptop again if upload is still in progress
+          t = 0.04;
+        }
       }
 
-      // Bird-like wing-beat flutter & direction-based tilt
-      const flutter = Math.sin(elapsed * 0.011);
-      const wingTilt = flutter * 4.5;
-      const hSample = samplePath(hPathRef.current, smoothedT, flutter * 2.2, 0);
-      const vSample = samplePath(vPathRef.current, smoothedT, 0, flutter * 2.0);
+      const clampedT = Math.max(0.03, Math.min(0.98, t));
 
-      const trail = [0.08, 0.16, 0.24]
+      // Fade in smoothly near Laptop and glide/tuck in near Phone
+      const edgeFade =
+        clampedT < 0.1
+          ? Math.min(1, (clampedT - 0.02) / 0.08)
+          : clampedT > 0.9
+            ? Math.max(0.25, (1.0 - clampedT) / 0.1)
+            : 1;
+      const scale = clampedT > 0.9 ? 0.85 + 0.15 * Math.max(0, (1 - clampedT) / 0.1) : 1;
+
+      // Bird-like wing-beat flutter & direction-based tilt
+      const flutter = Math.sin(elapsed * 0.012);
+      const wingTilt = flutter * 4.5;
+      const hBase = evalCubicBezier(H_CURVE, clampedT);
+      const vBase = evalCubicBezier(V_CURVE, clampedT);
+
+      const trail = [0.07, 0.14, 0.21]
         .map((offset, idx) => {
-          const tt = smoothedT - offset;
-          if (tt <= 0.02) return null;
-          const hs = samplePath(
-            hPathRef.current,
-            tt,
-            Math.sin(elapsed * 0.011 - (idx + 1) * 0.65) * 1.6,
-            0
-          );
-          const vs = samplePath(
-            vPathRef.current,
-            tt,
-            0,
-            Math.sin(elapsed * 0.011 - (idx + 1) * 0.65) * 1.5
-          );
-          const opacities = [0.48, 0.28, 0.14];
+          const tt = clampedT - offset;
+          if (tt <= 0.03) return null;
+          const hs = evalCubicBezier(H_CURVE, tt);
+          const vs = evalCubicBezier(V_CURVE, tt);
+          const trailFlutter = Math.sin(elapsed * 0.012 - (idx + 1) * 0.65);
+          const opacities = [0.5, 0.3, 0.15];
           const scales = [0.95, 0.72, 0.52];
-          return { hs, vs, opacity: opacities[idx], scale: scales[idx] };
+          return {
+            hs: { x: hs.x, y: hs.y + trailFlutter * 1.5 },
+            vs: { x: vs.x + trailFlutter * 1.4, y: vs.y },
+            opacity: opacities[idx] * edgeFade,
+            scale: scales[idx],
+          };
         })
         .filter(Boolean);
 
       setFlightPos({
-        hx: hSample?.x ?? 60,
-        hy: hSample?.y ?? 26,
-        hAngle: (hSample?.angle ?? 0) * 0.45 + wingTilt,
-        vx: vSample?.x ?? 28,
-        vy: vSample?.y ?? 34,
+        hx: hBase.x,
+        hy: hBase.y + flutter * 2.3,
+        hAngle: hBase.angle * 0.45 + wingTilt,
+        vx: vBase.x + flutter * 2.1,
+        vy: vBase.y,
         vAngle: wingTilt * 0.7,
+        opacity: edgeFade,
+        scale,
         trail,
       });
 
@@ -239,7 +289,7 @@ export function QuickDropFlightBridge({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [animState]);
+  }, [animState, activeFileKey]);
 
   const strokeUrl =
     animState === 'COMPLETED'
@@ -285,7 +335,6 @@ export function QuickDropFlightBridge({
         />
         {/* Sequentially flowing gradient dots */}
         <path
-          ref={hPathRef}
           d="M 4 32 C 32 8, 86 44, 116 20"
           fill="none"
           stroke={strokeUrl}
@@ -327,7 +376,6 @@ export function QuickDropFlightBridge({
           style={{ opacity: 0.22 }}
         />
         <path
-          ref={vPathRef}
           d="M 28 4 C 46 22, 10 42, 28 60"
           fill="none"
           stroke={strokeUrl}
@@ -361,7 +409,8 @@ export function QuickDropFlightBridge({
             style={{
               left: `${(flightPos.hx / 120) * 100}%`,
               top: `${(flightPos.hy / 52) * 100}%`,
-              transform: `translate(-50%, -50%) rotate(${flightPos.hAngle.toFixed(1)}deg)`,
+              opacity: flightPos.opacity ?? 1,
+              transform: `translate(-50%, -50%) scale(${flightPos.scale ?? 1}) rotate(${flightPos.hAngle.toFixed(1)}deg)`,
             }}
           >
             <FlyingFileCard file={activeFile} thumbUrl={thumbUrl} />
@@ -371,7 +420,8 @@ export function QuickDropFlightBridge({
             style={{
               left: `${(flightPos.vx / 56) * 100}%`,
               top: `${(flightPos.vy / 64) * 100}%`,
-              transform: `translate(-50%, -50%) rotate(${flightPos.vAngle.toFixed(1)}deg)`,
+              opacity: flightPos.opacity ?? 1,
+              transform: `translate(-50%, -50%) scale(${flightPos.scale ?? 1}) rotate(${flightPos.vAngle.toFixed(1)}deg)`,
             }}
           >
             <FlyingFileCard file={activeFile} thumbUrl={thumbUrl} />
