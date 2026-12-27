@@ -12,8 +12,11 @@
 
 **Free Online File Compressor, Format Converter & Cross-Device QuickDrop Platform**
 
-[![Live Website](https://img.shields.io/badge/Live%20Website-Compressor-F4511E?style=for-the-badge&logo=vercel&logoColor=white)](https://compressor-app-theta.vercel.app/)
-[![GitHub Repository](https://img.shields.io/badge/GitHub-oii--siba%2FCompressor-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/oii-siba/Compressor)
+[![Live Website](https://img.shields.io/badge/Live_Website-Compressor-F4511E?style=for-the-badge&logo=vercel&logoColor=white)](https://compressor-app-theta.vercel.app/)
+
+[![GitHub Repository](https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/oii-siba/Compressor)
+
+[![Last Commit](https://img.shields.io/github/last-commit/oii-siba/Compressor?style=for-the-badge&color=F4511E)](https://github.com/oii-siba/Compressor/commits/main)
 
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![Vite 6](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)
@@ -21,7 +24,6 @@
 ![Firebase](https://img.shields.io/badge/Firebase-Auth%20%26%20Firestore-FFCA28?style=flat-square&logo=firebase&logoColor=black)
 ![MongoDB Atlas](https://img.shields.io/badge/MongoDB-Atlas%20M0-47A248?style=flat-square&logo=mongodb&logoColor=white)
 ![PWA Ready](https://img.shields.io/badge/PWA-Ready-5A0FC8?style=flat-square&logo=pwa&logoColor=white)
-[![Last Commit](https://img.shields.io/github/last-commit/oii-siba/Compressor?style=flat-square&color=F4511E)](https://github.com/oii-siba/Compressor/commits/main)
 
 </div>
 
@@ -234,7 +236,8 @@ npm run build
 Built and maintained by **Siba**
 
 [![GitHub Profile](https://img.shields.io/badge/GitHub-oii--siba-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/oii-siba)
-[![Compressor Live Demo](https://img.shields.io/badge/Live%20Demo-Compressor-F4511E?style=for-the-badge&logo=googlechrome&logoColor=white)](https://compressor-app-theta.vercel.app/)
+
+[![Compressor Live Demo](https://img.shields.io/badge/Compressor-Live_Demo-F4511E?style=for-the-badge&logo=googlechrome&logoColor=white)](https://compressor-app-theta.vercel.app/)
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:FF6D00,50:F4511E,100:9333EA&height=110&section=footer" width="100%" alt="Footer Wave" />
 
