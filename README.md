@@ -8,32 +8,20 @@
 <!-- Original Compressor Logo -->
 <img src="public/icon-192x192.png" width="84" height="84" alt="Compressor Logo" />
 
-<h1>Compressor</h1>
+# Compressor
 
-<p>
-  <strong>Free Online File Compressor, Format Converter &amp; Cross-Device QuickDrop Platform</strong>
-</p>
+**Free Online File Compressor, Format Converter & Cross-Device QuickDrop Platform**
 
-<p>
-  <a href="https://compressor-app-theta.vercel.app">
-    <img src="https://img.shields.io/badge/🌐%20Live%20Website-compressor--app--theta.vercel.app-F4511E?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Website" />
-  </a>
-  <a href="https://github.com/oii-siba/Compressor">
-    <img src="https://img.shields.io/badge/GitHub-oii--siba%2FCompressor-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Repository" />
-  </a>
-</p>
+[![Live Website](https://img.shields.io/badge/Live%20Website-Compressor-F4511E?style=for-the-badge&logo=vercel&logoColor=white)](https://compressor-app-theta.vercel.app/)
+[![GitHub Repository](https://img.shields.io/badge/GitHub-oii--siba%2FCompressor-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/oii-siba/Compressor)
 
-<p>
-  <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18" />
-  <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 6" />
-  <img src="https://img.shields.io/badge/Tailwind%20CSS-3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
-  <img src="https://img.shields.io/badge/Firebase-Auth%20%26%20Firestore-FFCA28?style=flat-square&logo=firebase&logoColor=black" alt="Firebase" />
-  <img src="https://img.shields.io/badge/MongoDB-Atlas%20M0-47A248?style=flat-square&logo=mongodb&logoColor=white" alt="MongoDB Atlas" />
-  <img src="https://img.shields.io/badge/PWA-Ready-5A0FC8?style=flat-square&logo=pwa&logoColor=white" alt="PWA Ready" />
-  <a href="https://github.com/oii-siba/Compressor/commits/main">
-    <img src="https://img.shields.io/github/last-commit/oii-siba/Compressor?style=flat-square&color=F4511E" alt="Last Commit" />
-  </a>
-</p>
+![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
+![Vite 6](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)
+![Tailwind CSS 3](https://img.shields.io/badge/Tailwind%20CSS-3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
+![Firebase](https://img.shields.io/badge/Firebase-Auth%20%26%20Firestore-FFCA28?style=flat-square&logo=firebase&logoColor=black)
+![MongoDB Atlas](https://img.shields.io/badge/MongoDB-Atlas%20M0-47A248?style=flat-square&logo=mongodb&logoColor=white)
+![PWA Ready](https://img.shields.io/badge/PWA-Ready-5A0FC8?style=flat-square&logo=pwa&logoColor=white)
+[![Last Commit](https://img.shields.io/github/last-commit/oii-siba/Compressor?style=flat-square&color=F4511E)](https://github.com/oii-siba/Compressor/commits/main)
 
 </div>
 
@@ -108,9 +96,29 @@ Seamless **Light & Dark Mode** across every page and modal, paired with **Fireba
 
 ## 📊 Dashboard, File History & Multi-Account Management
 
-- **Dashboard & Processing History:** Real-time Firestore statistics, operation-type & format filters, filename search, sorting, and Firebase Storage downloads for authenticated users.
+- **Dashboard & Processing History:** Real-time Firestore statistics, smart file-type folders, operation-type & format filters, filename search, sorting, and Firebase Storage downloads for authenticated users.
 - **Add Account & Switch Account:** Sign into multiple accounts simultaneously using isolated Firebase App slots (`Auth`, `Firestore`, and `Storage` per account) without storing passwords or tokens in `localStorage`, and switch accounts in one click from the profile menu.
 - **Progressive Web App (PWA):** Installable on desktop and mobile with offline fallback (`public/offline.html`) and service worker (`public/sw.js`).
+
+<div align="center">
+  <img src="docs/screenshots/dashboard.png" width="92%" alt="Compressor User Dashboard" />
+  <p><em>User Dashboard — Real-time Firestore statistics, smart file folders &amp; cloud files</em></p>
+</div>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/history.png" alt="Processing History Page" />
+      <br />
+      <sub><strong>File History</strong> — Filter by operation, format, search &amp; sort</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/account-switcher.png" alt="Add Account & Switch Account Modal" />
+      <br />
+      <sub><strong>Multi-Account Switcher</strong> — Add &amp; switch isolated Firebase accounts</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -225,12 +233,8 @@ npm run build
 
 Built and maintained by **Siba**
 
-<a href="https://github.com/oii-siba">
-  <img src="https://img.shields.io/badge/GitHub-oii--siba-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Profile" />
-</a>
-<a href="https://compressor-app-theta.vercel.app">
-  <img src="https://img.shields.io/badge/Live%20Demo-Compressor-F4511E?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Compressor Live Demo" />
-</a>
+[![GitHub Profile](https://img.shields.io/badge/GitHub-oii--siba-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/oii-siba)
+[![Compressor Live Demo](https://img.shields.io/badge/Live%20Demo-Compressor-F4511E?style=for-the-badge&logo=googlechrome&logoColor=white)](https://compressor-app-theta.vercel.app/)
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:FF6D00,50:F4511E,100:9333EA&height=110&section=footer" width="100%" alt="Footer Wave" />
 
