@@ -18,7 +18,6 @@
 
 [![Live Website](https://img.shields.io/badge/Live_Website-Compressor-F4511E?style=for-the-badge&logo=vercel&logoColor=white)](https://compressor-app-theta.vercel.app/)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/oii-siba/Compressor)
-[![Last Commit](https://img.shields.io/github/last-commit/oii-siba/Compressor?style=for-the-badge&color=F4511E)](https://github.com/oii-siba/Compressor/commits/main)
 
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![Vite 6](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)
