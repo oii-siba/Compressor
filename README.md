@@ -12,10 +12,12 @@
 
 **Free Online File Compressor, Format Converter & Cross-Device QuickDrop Platform**
 
+</div>
+
+<div align="center">
+
 [![Live Website](https://img.shields.io/badge/Live_Website-Compressor-F4511E?style=for-the-badge&logo=vercel&logoColor=white)](https://compressor-app-theta.vercel.app/)
-
 [![GitHub Repository](https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/oii-siba/Compressor)
-
 [![Last Commit](https://img.shields.io/github/last-commit/oii-siba/Compressor?style=for-the-badge&color=F4511E)](https://github.com/oii-siba/Compressor/commits/main)
 
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
@@ -236,8 +238,6 @@ npm run build
 Built and maintained by **Siba**
 
 [![GitHub Profile](https://img.shields.io/badge/GitHub-oii--siba-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/oii-siba)
-
-[![Compressor Live Demo](https://img.shields.io/badge/Compressor-Live_Demo-F4511E?style=for-the-badge&logo=googlechrome&logoColor=white)](https://compressor-app-theta.vercel.app/)
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:FF6D00,50:F4511E,100:9333EA&height=110&section=footer" width="100%" alt="Footer Wave" />
 
